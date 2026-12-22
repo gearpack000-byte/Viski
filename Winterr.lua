@@ -1,0 +1,7895 @@
+--[[
+    ╔══════════════════════════════════════════════╗
+    ║   🎄  V I S K I   L O A D E R  •  Xmas Edition  ║
+    ║   Murder Mystery 2 hub • rebuilt UI • English  ║
+    ╚══════════════════════════════════════════════╝
+]]
+
+local genv = (type(getgenv) == "function" and getgenv()) or _G
+if type(genv.__ViskiLoader) == "table" and type(genv.__ViskiLoader.Unload) == "function" then
+    pcall(genv.__ViskiLoader.Unload)
+end
+
+local Players           = game:GetService("Players")
+local UIS               = game:GetService("UserInputService")
+local TweenService      = game:GetService("TweenService")
+local RunService        = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace         = game:GetService("Workspace")
+local HttpService       = game:GetService("HttpService")
+local CoreGui           = game:GetService("CoreGui")
+local Lighting          = game:GetService("Lighting")
+local TextChatService   = game:GetService("TextChatService")
+local LP                = Players.LocalPlayer
+
+local Viski = { conns = {}, cleanups = {}, guis = {}, alive = true }
+genv.__ViskiLoader = Viski
+
+local function bind(signal, fn)
+    local c = signal:Connect(fn)
+    table.insert(Viski.conns, c)
+    return c
+end
+local function onUnload(fn) table.insert(Viski.cleanups, fn) end
+local function Cam() return Workspace.CurrentCamera end
+
+function Viski.Unload()
+    Viski.alive = false
+    for _, f in ipairs(Viski.cleanups) do pcall(f) end
+    for _, c in ipairs(Viski.conns) do pcall(function() c:Disconnect() end) end
+    for _, g in ipairs(Viski.guis) do pcall(function() g:Destroy() end) end
+    if genv.__ViskiLoader == Viski then genv.__ViskiLoader = nil end
+end
+
+----------------------------------------------------------------
+-- THEME
+----------------------------------------------------------------------
+local C = {
+    bg        = Color3.fromRGB(28, 45, 40),
+    side      = Color3.fromRGB(58, 91, 76),
+    card      = Color3.fromRGB(70, 108, 88),
+    cardHover = Color3.fromRGB(88, 132, 106),
+    line      = Color3.fromRGB(116, 166, 139),
+    text = Color3.fromRGB(255, 255, 255),
+    dim = Color3.fromRGB(235, 244, 238),
+    red       = Color3.fromRGB(205, 42, 58),
+    redHi     = Color3.fromRGB(232, 66, 82),
+    green     = Color3.fromRGB(38, 160, 98),
+    greenDk   = Color3.fromRGB(18, 92, 62),
+    gold      = Color3.fromRGB(255, 205, 92),
+    snow      = Color3.fromRGB(246, 250, 252),
+    off       = Color3.fromRGB(64, 86, 80),
+    blue      = Color3.fromRGB(70, 150, 255),
+}
+local LIGHTS = { C.red, C.gold, C.green, C.blue }
+
+----------------------------------------------------------------------
+-- SETTINGS (saved to disk when the executor supports it)
+----------------------------------------------------------------------
+local SAVE_DIR, SAVE_FILE = "ViskiLoader", "ViskiLoader/settings.json"
+local S = {
+    width = 590, height = 392, textScale = 1,
+    toggleKey = "RightShift", snow = true, showToggleBtn = true,
+    profileSize = 40, profileNames = true, hideDead = false, flingHideDead = false,
+    flingPower = 14000, flingTime = 2.5,
+    loop = false, walk = false, speed = 1, favorites = {},
+    gunBtnSize = 62,
+    inventoryEnabled = false, inventoryMaxItems = 9999,
+    speedGlitch = false, speedGlitchPower = 150, wallHop = false,
+    skins = { enabled = false, keep = true, kind = "Knife" },
+    flingWL = {}, loopFling = false, lockConfig = false,
+}
+do
+    local ok, raw = pcall(function()
+        if type(isfile) == "function" and isfile(SAVE_FILE) then return readfile(SAVE_FILE) end
+    end)
+    if ok and type(raw) == "string" then
+        local ok2, data = pcall(function() return HttpService:JSONDecode(raw) end)
+        if ok2 and type(data) == "table" then
+            for k, v in pairs(data) do
+                if S[k] ~= nil and type(S[k]) == type(v) then S[k] = v end
+            end
+        end
+    end
+    -- Sanitize persisted values: old/corrupt settings must not break UI construction.
+    local vp = (Cam() and Cam().ViewportSize) or Vector2.new(1280, 720)
+    S.width = math.clamp(tonumber(S.width) or 590, 420, math.max(420, vp.X - 16))
+    S.height = math.clamp(tonumber(S.height) or 392, 300, math.max(300, vp.Y - 24))
+    S.textScale = math.clamp(tonumber(S.textScale) or 1, 0.7, 1.5)
+    S.profileSize = math.clamp(math.floor(tonumber(S.profileSize) or 40), 24, 90)
+    S.flingPower = math.clamp(tonumber(S.flingPower) or 14000, 4000, 30000)
+    S.flingTime = math.clamp(tonumber(S.flingTime) or 2.5, 1, 6)
+    S.gunBtnSize = math.clamp(math.floor(tonumber(S.gunBtnSize) or 62), 40, 120)
+    S.speed = math.clamp(tonumber(S.speed) or 1, 0.25, 3)
+    S.favorites = type(S.favorites) == "table" and S.favorites or {}
+    S.flingWL = type(S.flingWL) == "table" and S.flingWL or {}
+    S.loopFling = S.loopFling == true
+    S.lockConfig = S.lockConfig == true
+    S.toggleKey = type(S.toggleKey) == "string" and S.toggleKey or "RightShift"
+end
+local saveQueued = false
+local function Save()
+    if saveQueued or type(writefile) ~= "function" then return end
+    if S.lockConfig then return end
+    saveQueued = true
+    task.delay(0.6, function()
+        saveQueued = false
+        pcall(function()
+            if type(isfolder) == "function" and not isfolder(SAVE_DIR) and type(makefolder) == "function" then makefolder(SAVE_DIR) end
+            writefile(SAVE_FILE, HttpService:JSONEncode(S))
+        end)
+    end)
+end
+
+----------------------------------------------------------------------
+-- UI HELPERS
+----------------------------------------------------------------------
+local function New(class, props, kids)
+    local o = Instance.new(class)
+    local parent
+    for k, v in pairs(props or {}) do
+        if k == "Parent" then parent = v else o[k] = v end
+    end
+    for _, k in ipairs(kids or {}) do k.Parent = o end
+    if parent then o.Parent = parent end
+    return o
+end
+local function Corner(o, r) return New("UICorner", { CornerRadius = UDim.new(0, r), Parent = o }) end
+local function Stroke(o, col, th, tr)
+    return New("UIStroke", { Color = col, Thickness = th or 1, Transparency = tr or 0,
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = o })
+end
+local function tw(o, props, t, style, dir)
+    local tween = TweenService:Create(o, TweenInfo.new(t or 0.2, style or Enum.EasingStyle.Quint, dir or Enum.EasingDirection.Out), props)
+    tween:Play()
+    return tween
+end
+local BACK = Enum.EasingStyle.Back
+
+local function protect(gui)
+    pcall(function() if syn and syn.protect_gui then syn.protect_gui(gui) end end)
+    local ok = pcall(function()
+        if type(gethui) == "function" then gui.Parent = gethui() else gui.Parent = CoreGui end
+    end)
+    if not ok or not gui.Parent then gui.Parent = LP:WaitForChild("PlayerGui") end
+    table.insert(Viski.guis, gui)
+end
+
+-- text-size / row-size registries (for the + / - text size setting)
+local textReg, rowReg = {}, {}
+local function scaled(v) return math.max(8, math.floor(v * S.textScale + 0.5)) end
+local function Txt(parent, props, base)
+    base = base or 14
+    local d = { BackgroundTransparency = 1, Font = Enum.Font.GothamMedium, TextColor3 = C.text, TextStrokeColor3 = Color3.fromRGB(8, 18, 14), TextStrokeTransparency = 0.72, TextSize = base,
+        TextXAlignment = Enum.TextXAlignment.Left, BorderSizePixel = 0, Parent = parent }
+    for k, v in pairs(props or {}) do d[k] = v end
+    d.TextColor3 = Color3.fromRGB(255, 255, 255)
+    d.TextTransparency = 0
+    d.TextStrokeColor3 = Color3.fromRGB(12, 24, 18)
+    d.TextStrokeTransparency = 0.48
+    local o = New("TextLabel", d)
+    textReg[o] = base; o.TextSize = scaled(base)
+    return o
+end
+local function Box(parent, props, base)
+    base = base or 14
+    local d = { BackgroundTransparency = 1, Font = Enum.Font.GothamMedium, TextColor3 = C.text, TextSize = base,
+        TextXAlignment = Enum.TextXAlignment.Left, BorderSizePixel = 0, ClearTextOnFocus = false,
+        PlaceholderColor3 = C.dim, Parent = parent }
+    for k, v in pairs(props or {}) do d[k] = v end
+    d.TextColor3 = Color3.fromRGB(255, 255, 255)
+    d.TextTransparency = 0
+    d.PlaceholderColor3 = Color3.fromRGB(220, 232, 224)
+    local o = New("TextBox", d)
+    textReg[o] = base; o.TextSize = scaled(base)
+    return o
+end
+local function applyTextScale()
+    for o, b in pairs(textReg) do
+        if o.Parent then o.TextSize = scaled(b) else textReg[o] = nil end
+    end
+    for f, h in pairs(rowReg) do
+        if f.Parent then
+            local s = f.Size
+            tw(f, { Size = UDim2.new(s.X.Scale, s.X.Offset, 0, math.floor(h * S.textScale + 0.5)) }, 0.18)
+        else rowReg[f] = nil end
+    end
+end
+local function hover(f, base, over)
+    base = base or f.BackgroundColor3
+    over = over or C.cardHover
+    f.MouseEnter:Connect(function() tw(f, { BackgroundColor3 = over }, 0.15) end)
+    f.MouseLeave:Connect(function() tw(f, { BackgroundColor3 = base }, 0.2) end)
+end
+local function pressFx(btn, target)
+    local sc = New("UIScale", { Parent = target or btn })
+    btn.MouseButton1Down:Connect(function() tw(sc, { Scale = 0.96 }, 0.08) end)
+    local function up() tw(sc, { Scale = 1 }, 0.25, BACK) end
+    btn.MouseButton1Up:Connect(up)
+    btn.MouseLeave:Connect(up)
+end
+
+-- generic dragging: works with mouse and touch. clickCb fires only if not moved.
+local function Drag(handle, target, clickCb, onMoved)
+    local dragging, moved, startIn, startPos = false, false, nil, nil
+    bind(handle.InputBegan, function(i)
+        if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+            dragging, moved, startIn, startPos = true, false, i.Position, target.Position
+            local ch
+            ch = i.Changed:Connect(function()
+                if i.UserInputState == Enum.UserInputState.End then
+                    ch:Disconnect()
+                    dragging = false
+                    if not moved and clickCb then clickCb() end
+                    if moved and onMoved then onMoved() end
+                end
+            end)
+        end
+    end)
+    bind(UIS.InputChanged, function(i)
+        if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
+            local d = i.Position - startIn
+            if d.Magnitude > 6 then moved = true end
+            if moved then
+                target.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+            end
+        end
+    end)
+end
+
+----------------------------------------------------------------------
+-- ROOT GUI
+----------------------------------------------------------------------
+local Gui = New("ScreenGui", { Name = "ViskiLoader", ResetOnSpawn = false, IgnoreGuiInset = true,
+    ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 50 })
+protect(Gui)
+
+-- toasts ---------------------------------------------------------------
+local ToastHolder = New("Frame", { Parent = Gui, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 14),
+    Size = UDim2.fromOffset(250, 400), BackgroundTransparency = 1, ZIndex = 200 })
+New("UIListLayout", { Parent = ToastHolder, Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder,
+    HorizontalAlignment = Enum.HorizontalAlignment.Right })
+local function Notify(text, dur, col)
+    if Viski.muteNotifs then return end
+    dur = dur or 3
+    local wrap = New("Frame", { Parent = ToastHolder, Size = UDim2.fromOffset(240, 40), BackgroundTransparency = 1 })
+    local t = New("Frame", { Parent = wrap, Position = UDim2.fromOffset(270, 0), Size = UDim2.fromScale(1, 1),
+        BackgroundColor3 = C.card, BorderSizePixel = 0 })
+    Corner(t, 9); Stroke(t, col or C.gold, 1.2, 0.2)
+    local bar = New("Frame", { Parent = t, Size = UDim2.new(0, 4, 1, -12), Position = UDim2.fromOffset(6, 6),
+        BackgroundColor3 = col or C.gold, BorderSizePixel = 0 })
+    Corner(bar, 2)
+    Txt(t, { Text = tostring(text), Position = UDim2.fromOffset(18, 0), Size = UDim2.new(1, -24, 1, 0), TextWrapped = true,
+        TextTruncate = Enum.TextTruncate.AtEnd }, 13)
+    tw(t, { Position = UDim2.fromOffset(0, 0) }, 0.4, BACK)
+    task.delay(dur, function()
+        if not t.Parent then return end
+        tw(t, { Position = UDim2.fromOffset(270, 0) }, 0.3, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+        task.wait(0.32)
+        wrap:Destroy()
+    end)
+end
+
+----------------------------------------------------------------------
+-- MAIN WINDOW
+----------------------------------------------------------------------
+local Main = New("CanvasGroup", { Name = "Main", Parent = Gui, AnchorPoint = Vector2.new(0.5, 0.5),
+    Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(S.width, S.height),
+    BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, GroupTransparency = 0, Visible = false, ZIndex = 10 })
+Corner(Main, 14)
+Stroke(Main, C.gold, 1.6, 0.35)
+local MainScale = New("UIScale", { Parent = Main, Scale = 0.8 })
+New("UIGradient", { Parent = Main, Rotation = 90, Color = ColorSequence.new(Color3.fromRGB(249, 255, 255), Color3.fromRGB(156, 255, 219)) })
+
+-- Emoji icons (no external icon package, HTTP request, or compiler required).
+do
+    local emoji = {
+        ["snowflake"] = "❄️", ["tree-pine"] = "🎄", ["minus"] = "➖", ["x"] = "✖️",
+        ["locate-fixed"] = "📍", ["footprints"] = "👣", ["eye"] = "👁️", ["circle"] = "⚪",
+        ["eye-off"] = "🙈", ["crosshair"] = "🎯", ["skull"] = "💀", ["star"] = "⭐",
+        ["house"] = "🏠", ["home"] = "🏠", ["user"] = "👤", ["users"] = "👥",
+        ["map"] = "🗺️", ["coins"] = "💰", ["globe"] = "🌍", ["globe-2"] = "🌎",
+        ["backpack"] = "🎒", ["sword"] = "⚔️", ["person-standing"] = "🧍",
+        ["drama"] = "🎭", ["ghost"] = "👻", ["settings"] = "⚙️", ["palette"] = "🎨",
+    }
+
+    Viski.Icon = function(obj, names, size, color)
+        local key = string.match(tostring(names or ""), "[%w%-]+") or "circle"
+        local symbol = emoji[key] or "✨"
+        if not obj or not obj.Parent then return nil end
+
+        if obj:IsA("TextLabel") or obj:IsA("TextButton") then
+            obj.Text = symbol
+            obj.TextScaled = false
+            obj.TextSize = size or obj.TextSize
+            obj.TextXAlignment = Enum.TextXAlignment.Center
+            obj.TextYAlignment = Enum.TextYAlignment.Center
+            return obj
+        end
+
+        local label = New("TextLabel", {
+            Name = "EmojiIcon", Parent = obj, AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(size or 20, size or 20),
+            BackgroundTransparency = 1, Text = symbol, TextSize = size or 20,
+            TextColor3 = color or C.snow, TextXAlignment = Enum.TextXAlignment.Center,
+            TextYAlignment = Enum.TextYAlignment.Center, ZIndex = (obj.ZIndex or 1) + 1,
+        })
+        return label
+    end
+end
+
+-- falling snow (behind everything)
+local Snow = New("Frame", { Parent = Main, Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 1, ClipsDescendants = true })
+local flakes = {}
+for i = 1, 30 do
+    local sz = math.random(2, 5)
+    local f = New("Frame", { Parent = Snow, Size = UDim2.fromOffset(sz, sz), BackgroundColor3 = C.snow, BorderSizePixel = 0,
+        BackgroundTransparency = 0.2 + math.random() * 0.5 })
+    Corner(f, sz)
+    if i % 3 == 0 then
+        local flake = Viski.Icon(f, "snowflake", math.random(9, 15))
+        if flake then f.BackgroundTransparency = 1; flake.TextTransparency = 0.35 end
+    end
+    flakes[i] = { f = f, x = math.random(), y = math.random(), v = 0.05 + math.random() * 0.09, ph = math.random() * 6.28 }
+end
+
+do
+    for i = 0, 11 do
+        local d = math.random(34, 62)
+        local drift = New("Frame", { Parent = Snow, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(i / 11, 0, 1, d * 0.34),
+            Size = UDim2.fromOffset(d + 22, d), BackgroundColor3 = C.snow, BackgroundTransparency = 0.25, BorderSizePixel = 0 })
+        Corner(drift, d)
+    end
+    local tree = Viski.Icon(Snow, "tree-pine", 130, C.green)
+    if tree then tree.Position = UDim2.new(1, -68, 1, -78); tree.ImageTransparency = 0.55 end
+    local edge = Main:FindFirstChildOfClass("UIStroke")
+    if edge then
+        edge.Color, edge.Transparency, edge.Thickness = Color3.new(1, 1, 1), 0, 2.4
+        local keys = {}
+        for i = 0, 8 do keys[#keys + 1] = ColorSequenceKeypoint.new(i / 8, ({ C.red, C.snow, C.green, C.gold })[i % 4 + 1]) end
+        local grad = New("UIGradient", { Parent = edge, Color = ColorSequence.new(keys) })
+        bind(RunService.Heartbeat, function(dt) grad.Rotation = (grad.Rotation + dt * 40) % 360 end)
+    end
+end
+
+-- top bar
+local TopBar = New("Frame", { Parent = Main, Size = UDim2.new(1, 0, 0, 44), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, ZIndex = 6 })
+local TopGrad = New("UIGradient", { Parent = TopBar, Rotation = 0,
+    Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, Color3.fromRGB(176, 28, 44)), ColorSequenceKeypoint.new(0.55, Color3.fromRGB(120, 36, 52)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(18, 96, 64)) }) })
+Viski.Title = Txt(TopBar, { Text = "🎄 Viski Loader", Position = UDim2.fromOffset(14, 3), Size = UDim2.new(0.6, 0, 0, 24),
+    Font = Enum.Font.GothamBlack, TextColor3 = C.snow, ZIndex = 7 }, 18)
+do
+    local tree = Viski.Icon(TopBar, "tree-pine", 24, C.gold)
+    if tree then
+        Viski.Title.Text = "Viski Loader"; Viski.Title.Position = UDim2.fromOffset(44, 3)
+        tree.Position = UDim2.fromOffset(24, 21)
+    end
+    local cane = New("Frame", { Parent = TopBar, Position = UDim2.new(0, 0, 1, -3), Size = UDim2.new(1, 0, 0, 3),
+        BackgroundColor3 = C.snow, BorderSizePixel = 0, ClipsDescendants = true, ZIndex = 7 })
+    for i = 0, 70 do
+        New("Frame", { Parent = cane, Position = UDim2.fromOffset(i * 14, -4), Size = UDim2.fromOffset(7, 12), Rotation = 35,
+            BackgroundColor3 = C.red, BorderSizePixel = 0, ZIndex = 7 })
+    end
+end
+Txt(TopBar, { Text = "Merry Christmas  •  Murder Mystery 2", Position = UDim2.fromOffset(Viski.Title.Position.X.Offset + 1, 24), Size = UDim2.new(0.6, 0, 0, 16),
+    TextColor3 = C.gold, ZIndex = 7 }, 11)
+
+local function topButton(text, xOff, col)
+    local b = New("TextButton", { Parent = TopBar, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, xOff, 0.5, 0),
+        Size = UDim2.fromOffset(30, 26), BackgroundColor3 = col, Text = text, Font = Enum.Font.GothamBlack, TextSize = 18,
+        TextColor3 = C.snow, AutoButtonColor = false, ZIndex = 8 })
+    Corner(b, 8); pressFx(b)
+    b.MouseEnter:Connect(function() tw(b, { BackgroundTransparency = 0.25 }, 0.12) end)
+    b.MouseLeave:Connect(function() tw(b, { BackgroundTransparency = 0 }, 0.18) end)
+    return b
+end
+local MinBtn = topButton("–", -46, Color3.fromRGB(30, 60, 52))
+local CloseBtn = topButton("×", -10, C.redHi)
+Viski.Icon(MinBtn, "minus", 17); Viski.Icon(CloseBtn, "x", 17)
+
+-- twinkling string lights
+local lightsBar = New("Frame", { Parent = Main, Position = UDim2.fromOffset(0, 44), Size = UDim2.new(1, 0, 0, 8), BackgroundTransparency = 1, ZIndex = 6 })
+local bulbs = {}
+for i = 1, 24 do
+    local b = New("Frame", { Parent = lightsBar, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new((i - 0.5) / 24, 0, 0, 0),
+        Size = UDim2.fromOffset(6, 7), BackgroundColor3 = LIGHTS[(i - 1) % #LIGHTS + 1], BorderSizePixel = 0, ZIndex = 6 })
+    Corner(b, 4)
+    bulbs[i] = b
+end
+New("Frame", { Parent = Main, Position = UDim2.fromOffset(0, 44), Size = UDim2.new(1, 0, 0, 1), BackgroundColor3 = C.gold,
+    BackgroundTransparency = 0.5, BorderSizePixel = 0, ZIndex = 6 })
+
+-- sidebar
+local SideBG = New("Frame", { Parent = Main, Position = UDim2.fromOffset(6, 58), Size = UDim2.new(0, 128, 1, -64),
+    BackgroundColor3 = C.side, BorderSizePixel = 0, ZIndex = 3 })
+Corner(SideBG, 10); Stroke(SideBG, C.line, 1, 0.5)
+local Side = New("ScrollingFrame", { Parent = Main, Position = UDim2.fromOffset(6, 58), Size = UDim2.new(0, 128, 1, -64),
+    BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 0, AutomaticCanvasSize = Enum.AutomaticSize.Y,
+    CanvasSize = UDim2.new(), ZIndex = 5 })
+New("UIListLayout", { Parent = Side, Padding = UDim.new(0, 3), SortOrder = Enum.SortOrder.LayoutOrder })
+New("UIPadding", { Parent = Side, PaddingTop = UDim.new(0, 6), PaddingBottom = UDim.new(0, 6), PaddingLeft = UDim.new(0, 6), PaddingRight = UDim.new(0, 6) })
+local Pill = New("Frame", { Parent = SideBG, Size = UDim2.fromOffset(116, 32), BackgroundColor3 = C.red, BackgroundTransparency = 0.2,
+    BorderSizePixel = 0, ZIndex = 4, Visible = false })
+Corner(Pill, 8)
+New("UIGradient", { Parent = Pill, Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(210, 120, 130)) })
+
+local PageArea = New("Frame", { Parent = Main, Position = UDim2.fromOffset(142, 58), Size = UDim2.new(1, -148, 1, -64),
+    BackgroundTransparency = 1, ZIndex = 4 })
+
+----------------------------------------------------------------------
+-- PAGE / COMPONENT LIBRARY
+----------------------------------------------------------------------
+local Page = {}
+Page.__index = Page
+local Tabs, CurrentTab = {}, nil
+
+local pillTween
+local function movePill(tab, instant)
+    if not tab or not tab.NavButton then return end
+
+    -- Pill and tab buttons now share Side's coordinate space. This remains
+    -- correct after closing/reopening, resizing and scrolling the menu.
+    local button = tab.NavButton
+    local scale = math.max(0.01, MainScale.Scale)
+    local relative = button.AbsolutePosition - SideBG.AbsolutePosition
+    local targetPosition = UDim2.fromOffset(relative.X / scale, relative.Y / scale)
+    local targetSize = UDim2.fromOffset(button.AbsoluteSize.X / scale, button.AbsoluteSize.Y / scale)
+
+    if pillTween then
+        pcall(function() pillTween:Cancel() end)
+        pillTween = nil
+    end
+
+    Pill.Visible = true
+    if instant then
+        Pill.Position = targetPosition
+        Pill.Size = targetSize
+    else
+        pillTween = TweenService:Create(Pill, TweenInfo.new(0.16, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+            Position = targetPosition,
+            Size = targetSize
+        })
+        pillTween:Play()
+    end
+end
+bind(Side:GetPropertyChangedSignal("CanvasPosition"), function() if CurrentTab then movePill(CurrentTab, true) end end)
+bind(MainScale:GetPropertyChangedSignal("Scale"), function() if CurrentTab then movePill(CurrentTab, true) end end)
+
+local function SelectTab(tab)
+    if CurrentTab == tab then return end
+    local old = CurrentTab
+    CurrentTab = tab
+    for _, t in ipairs(Tabs) do
+        tw(t.ButtonLabel, { TextColor3 = (t == tab) and C.snow or C.dim }, 0.2)
+    end
+    movePill(tab, old == nil)
+    if old then
+        tw(old.Holder, { GroupTransparency = 1 }, 0.15)
+        task.delay(0.16, function() if CurrentTab ~= old then old.Holder.Visible = false end end)
+    end
+    tab.Holder.Visible = true
+    tab.Holder.GroupTransparency = 1
+    tab.Holder.Position = UDim2.fromOffset(0, 16)
+    tw(tab.Holder, { GroupTransparency = 0, Position = UDim2.fromOffset(0, 0) }, 0.35, Enum.EasingStyle.Quint)
+    if tab.OnOpen then task.spawn(tab.OnOpen) end
+end
+
+local function NewTab(name, icon)
+    local tab = setmetatable({ Name = name, Index = #Tabs + 1 }, Page)
+    local btn = New("TextButton", { Parent = Side, Size = UDim2.new(1, 0, 0, 32), BackgroundTransparency = 1, Text = "",
+        AutoButtonColor = false, Active = true, Selectable = true, LayoutOrder = #Tabs + 1, ZIndex = 8 })
+    tab.NavButton = btn
+    tab.ButtonLabel = Txt(btn, { Text = icon .. "  " .. name, Size = UDim2.new(1, -12, 1, 0), Position = UDim2.fromOffset(10, 0),
+        TextColor3 = C.dim, ZIndex = 9, TextTruncate = Enum.TextTruncate.AtEnd, Active = false, Selectable = false }, 14)
+    btn.MouseEnter:Connect(function() if CurrentTab ~= tab then tw(tab.ButtonLabel, { TextColor3 = C.text }, 0.12) end end)
+    btn.MouseLeave:Connect(function() if CurrentTab ~= tab then tw(tab.ButtonLabel, { TextColor3 = C.dim }, 0.18) end end)
+    btn.Activated:Connect(function() SelectTab(tab) end)
+    pressFx(btn)
+
+    tab.Holder = New("CanvasGroup", { Parent = PageArea, Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
+        GroupTransparency = 0, Visible = false, ZIndex = 4 })
+    tab.Scroll = New("ScrollingFrame", { Parent = tab.Holder, Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
+        BorderSizePixel = 0, ScrollBarThickness = 3, ScrollBarImageColor3 = C.gold, AutomaticCanvasSize = Enum.AutomaticSize.Y,
+        CanvasSize = UDim2.new(), ZIndex = 4 })
+    New("UIListLayout", { Parent = tab.Scroll, Padding = UDim.new(0, 7), SortOrder = Enum.SortOrder.LayoutOrder })
+    New("UIPadding", { Parent = tab.Scroll, PaddingRight = UDim.new(0, 6), PaddingBottom = UDim.new(0, 8) })
+    table.insert(Tabs, tab)
+    return tab
+end
+
+function Page:Row(h)
+    local f = New("Frame", { Parent = self.Scroll, Size = UDim2.new(1, -4, 0, h),
+        BackgroundColor3 = C.card, BorderSizePixel = 0, ZIndex = 5 })
+    f.Size = UDim2.new(1, -4, 0, math.floor(h * S.textScale + 0.5))
+    Corner(f, 9); Stroke(f, C.line, 1, 0.55)
+    rowReg[f] = h
+    hover(f)
+    return f
+end
+
+function Page:Section(text)
+    local h = New("Frame", { Parent = self.Scroll, Size = UDim2.new(1, -4, 0, 24), BackgroundTransparency = 1, ZIndex = 5 })
+    Txt(h, { Text = "✦  " .. string.upper(text), Size = UDim2.new(1, 0, 1, 0), TextColor3 = C.gold, Font = Enum.Font.GothamBold, ZIndex = 5 }, 12)
+    return h
+end
+
+function Page:Label(text)
+    local f = New("Frame", { Parent = self.Scroll, Size = UDim2.new(1, -4, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundColor3 = C.card, BorderSizePixel = 0, ZIndex = 5 })
+    Corner(f, 9); Stroke(f, C.line, 1, 0.55)
+    New("UIPadding", { Parent = f, PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 8), PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12) })
+    local l = Txt(f, { Text = text, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, TextWrapped = true,
+        TextColor3 = C.dim, ZIndex = 6, RichText = true }, 13)
+    return { Set = function(_, t) l.Text = t end, Frame = f }
+end
+
+function Page:Toggle(name, default, cb)
+    local row = self:Row(36)
+    Txt(row, { Text = name, Position = UDim2.fromOffset(12, 0), Size = UDim2.new(1, -72, 1, 0), ZIndex = 6, TextTruncate = Enum.TextTruncate.AtEnd }, 14)
+    local track = New("Frame", { Parent = row, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -12, 0.5, 0),
+        Size = UDim2.fromOffset(42, 22), BackgroundColor3 = C.off, BorderSizePixel = 0, ZIndex = 6 })
+    Corner(track, 11)
+    local knob = New("Frame", { Parent = track, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 3, 0.5, 0),
+        Size = UDim2.fromOffset(16, 16), BackgroundColor3 = C.snow, BorderSizePixel = 0, ZIndex = 7 })
+    Corner(knob, 8)
+    local btn = New("TextButton", { Parent = row, Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "", ZIndex = 8 })
+    local state = false
+    local obj = {}
+    local function set(v, silent)
+        state = v and true or false
+        tw(track, { BackgroundColor3 = state and C.green or C.off }, 0.2)
+        tw(knob, { Position = state and UDim2.new(1, -19, 0.5, 0) or UDim2.new(0, 3, 0.5, 0) }, 0.3, BACK)
+        if not silent and cb then task.spawn(cb, state) end
+    end
+    set(default, true)
+    btn.MouseButton1Click:Connect(function() set(not state) end)
+    obj.Set = function(_, v, silent) set(v, silent) end
+    obj.Get = function() return state end
+    return obj
+end
+
+function Page:Button(name, cb, accent)
+    local b = New("TextButton", { Parent = self.Scroll, Size = UDim2.new(1, -4, 0, math.floor(34 * S.textScale + 0.5)),
+        BackgroundColor3 = accent or C.red, Text = "", AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 5 })
+    rowReg[b] = 34
+    Corner(b, 9)
+    New("UIGradient", { Parent = b, Rotation = 90, Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(205, 205, 205)) })
+    local l = Txt(b, { Text = name, Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center,
+        Font = Enum.Font.GothamBold, TextColor3 = C.snow, ZIndex = 6 }, 14)
+    local base = accent or C.red
+    b.MouseEnter:Connect(function() tw(b, { BackgroundColor3 = base:Lerp(C.snow, 0.18) }, 0.12) end)
+    b.MouseLeave:Connect(function() tw(b, { BackgroundColor3 = base }, 0.2) end)
+    pressFx(b)
+    b.MouseButton1Click:Connect(function() if cb then task.spawn(cb) end end)
+    return { SetText = function(_, t) l.Text = t end }
+end
+
+function Page:Slider(name, min, max, default, step, cb, fmt)
+    step = step or 1
+    local row = self:Row(50)
+    Txt(row, { Text = name, Position = UDim2.fromOffset(12, 5), Size = UDim2.new(1, -90, 0, 18), ZIndex = 6 }, 14)
+    local val = Txt(row, { Position = UDim2.new(1, -76, 0, 5), Size = UDim2.fromOffset(64, 18), TextXAlignment = Enum.TextXAlignment.Right,
+        TextColor3 = C.gold, Font = Enum.Font.GothamBold, ZIndex = 6 }, 13)
+    local track = New("Frame", { Parent = row, AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 12, 1, -11),
+        Size = UDim2.new(1, -24, 0, 6), BackgroundColor3 = C.off, BorderSizePixel = 0, ZIndex = 6 })
+    Corner(track, 3)
+    local fill = New("Frame", { Parent = track, Size = UDim2.fromScale(0, 1), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, ZIndex = 7 })
+    Corner(fill, 3)
+    New("UIGradient", { Parent = fill, Color = ColorSequence.new(C.red, C.gold) })
+    local knob = New("Frame", { Parent = track, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0, 0.5),
+        Size = UDim2.fromOffset(14, 14), BackgroundColor3 = C.snow, BorderSizePixel = 0, ZIndex = 8 })
+    Corner(knob, 7); Stroke(knob, C.gold, 1.5)
+    local value, dragging = default, false
+    local function render(v, animate)
+        local a = (v - min) / (max - min)
+        val.Text = fmt and fmt(v) or tostring(v)
+        if animate then
+            tw(fill, { Size = UDim2.fromScale(a, 1) }, 0.1); tw(knob, { Position = UDim2.fromScale(a, 0.5) }, 0.1)
+        else fill.Size = UDim2.fromScale(a, 1); knob.Position = UDim2.fromScale(a, 0.5) end
+    end
+    local function setFromX(x)
+        local a = math.clamp((x - track.AbsolutePosition.X) / math.max(1, track.AbsoluteSize.X), 0, 1)
+        local v = math.floor((min + (max - min) * a) / step + 0.5) * step
+        v = math.clamp(tonumber(string.format("%.4f", v)), min, max)
+        if v ~= value then value = v; render(v, true); if cb then task.spawn(cb, v) end end
+    end
+    render(default)
+    local hit = New("TextButton", { Parent = row, Position = UDim2.new(0, 0, 1, -26), Size = UDim2.new(1, 0, 0, 26),
+        BackgroundTransparency = 1, Text = "", ZIndex = 9 })
+    hit.InputBegan:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+            dragging = true; self.Scroll.ScrollingEnabled = false
+            tw(knob, { Size = UDim2.fromOffset(18, 18) }, 0.12, BACK)
+            setFromX(i.Position.X)
+        end
+    end)
+    bind(UIS.InputChanged, function(i)
+        if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then setFromX(i.Position.X) end
+    end)
+    bind(UIS.InputEnded, function(i)
+        if dragging and (i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch) then
+            dragging = false; self.Scroll.ScrollingEnabled = true
+            tw(knob, { Size = UDim2.fromOffset(14, 14) }, 0.15)
+        end
+    end)
+    return { Set = function(_, v) value = v; render(v) end, Get = function() return value end }
+end
+
+function Page:Stepper(name, min, max, step, default, fmt, cb)
+    local row = self:Row(38)
+    Txt(row, { Text = name, Position = UDim2.fromOffset(12, 0), Size = UDim2.new(1, -170, 1, 0), ZIndex = 6, TextTruncate = Enum.TextTruncate.AtEnd }, 14)
+    local value = default
+    local function mk(text, x)
+        local b = New("TextButton", { Parent = row, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, x, 0.5, 0),
+            Size = UDim2.fromOffset(32, 26), BackgroundColor3 = C.red, Text = text, Font = Enum.Font.GothamBlack, TextSize = 18,
+            TextColor3 = C.snow, AutoButtonColor = false, ZIndex = 7 })
+        Corner(b, 8); pressFx(b)
+        b.MouseEnter:Connect(function() tw(b, { BackgroundColor3 = C.redHi }, 0.1) end)
+        b.MouseLeave:Connect(function() tw(b, { BackgroundColor3 = C.red }, 0.15) end)
+        return b
+    end
+    local plus, minus = mk("+", -10), mk("−", -110)
+    local lbl = Txt(row, { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -46, 0.5, 0), Size = UDim2.fromOffset(60, 26),
+        TextXAlignment = Enum.TextXAlignment.Center, TextColor3 = C.gold, Font = Enum.Font.GothamBold, ZIndex = 7 }, 13)
+    local function render() lbl.Text = fmt and fmt(value) or tostring(value) end
+    render()
+    local function change(d)
+        local v = math.clamp(tonumber(string.format("%.4f", value + d * step)), min, max)
+        if v ~= value then
+            value = v; render()
+            tw(lbl, { TextColor3 = C.snow }, 0.05); task.delay(0.08, function() tw(lbl, { TextColor3 = C.gold }, 0.25) end)
+            if cb then task.spawn(cb, v) end
+        end
+    end
+    plus.MouseButton1Click:Connect(function() change(1) end)
+    minus.MouseButton1Click:Connect(function() change(-1) end)
+    return { Set = function(_, v) value = v; render() end }
+end
+
+function Page:Selector(name, options, default, cb)
+    local row = self:Row(36)
+    Txt(row, { Text = name, Position = UDim2.fromOffset(12, 0), Size = UDim2.new(1, -150, 1, 0), ZIndex = 6, TextTruncate = Enum.TextTruncate.AtEnd }, 14)
+    local idx = 1
+    for i, o in ipairs(options) do if o == default then idx = i end end
+    local b = New("TextButton", { Parent = row, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0),
+        Size = UDim2.fromOffset(128, 26), BackgroundColor3 = C.greenDk, Text = "", AutoButtonColor = false, ZIndex = 7 })
+    Corner(b, 8); pressFx(b)
+    local l = Txt(b, { Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center, Font = Enum.Font.GothamBold,
+        TextColor3 = C.snow, ZIndex = 8 }, 13)
+    local function render() l.Text = "‹  " .. options[idx] .. "  ›" end
+    render()
+    b.MouseButton1Click:Connect(function()
+        idx = idx % #options + 1
+        render()
+        tw(b, { BackgroundColor3 = C.green }, 0.08); task.delay(0.1, function() tw(b, { BackgroundColor3 = C.greenDk }, 0.25) end)
+        if cb then task.spawn(cb, options[idx]) end
+    end)
+    return { Get = function() return options[idx] end }
+end
+
+-- tiny inline checkbox used by the Emotes tab
+local function MiniCheck(parent, text, default, cb, order)
+    local f = New("TextButton", { Parent = parent, Size = UDim2.fromOffset(0, 24), AutomaticSize = Enum.AutomaticSize.X,
+        BackgroundColor3 = C.card, Text = "", AutoButtonColor = false, LayoutOrder = order or 0, ZIndex = 6 })
+    Corner(f, 7); Stroke(f, C.line, 1, 0.5)
+    New("UIPadding", { Parent = f, PaddingLeft = UDim.new(0, 6), PaddingRight = UDim.new(0, 9) })
+    New("UIListLayout", { Parent = f, FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center,
+        Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder })
+    local box = New("Frame", { Parent = f, Size = UDim2.fromOffset(16, 16), BackgroundColor3 = C.off, BorderSizePixel = 0, LayoutOrder = 1, ZIndex = 7 })
+    Corner(box, 4)
+    local tick = Txt(box, { Text = "✓", Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center, TextColor3 = C.snow,
+        Font = Enum.Font.GothamBlack, TextTransparency = 1, ZIndex = 8 }, 12)
+    Txt(f, { Text = text, Size = UDim2.fromOffset(0, 24), AutomaticSize = Enum.AutomaticSize.X, LayoutOrder = 2, ZIndex = 7 }, 12)
+    local state = false
+    local function set(v, silent)
+        state = v and true or false
+        tw(box, { BackgroundColor3 = state and C.green or C.off, Size = UDim2.fromOffset(16, 16) }, 0.18)
+        tw(tick, { TextTransparency = state and 0 or 1 }, 0.18)
+        if not silent and cb then task.spawn(cb, state) end
+    end
+    set(default, true)
+    f.MouseButton1Click:Connect(function()
+        set(not state)
+        box.Size = UDim2.fromOffset(11, 11); tw(box, { Size = UDim2.fromOffset(16, 16) }, 0.3, BACK)
+    end)
+    f.MouseEnter:Connect(function() tw(f, { BackgroundColor3 = C.cardHover }, 0.12) end)
+    f.MouseLeave:Connect(function() tw(f, { BackgroundColor3 = C.card }, 0.18) end)
+    return { Set = set, Get = function() return state end }
+end
+
+----------------------------------------------------------------------
+-- MENU OPEN / CLOSE + FLOATING TOGGLE BUTTON
+----------------------------------------------------------------------
+local Menu = { open = false }
+local ToggleBtn = New("TextButton", { Parent = Gui, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, 46, 0.5, 0),
+    Size = UDim2.fromOffset(52, 52), BackgroundColor3 = C.red, Text = "", AutoButtonColor = false, ZIndex = 120, Visible = false })
+Corner(ToggleBtn, 26); Stroke(ToggleBtn, C.gold, 2, 0.1)
+New("UIGradient", { Parent = ToggleBtn, Rotation = 90, Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(190, 190, 190)) })
+local ToggleIcon = Txt(ToggleBtn, { Text = "🎄", Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 121 }, 26)
+textReg[ToggleIcon] = nil; ToggleIcon.TextSize = 26
+Viski.Icon(ToggleIcon, "tree-pine", 30, C.gold)
+local ToggleScale = New("UIScale", { Parent = ToggleBtn, Scale = 0 })
+
+function Menu.Show()
+    if Menu.open then return end
+    Menu.open = true
+    Main.Visible = true
+    Main.GroupTransparency = 0; MainScale.Scale = 0.8
+    tw(Main, { GroupTransparency = 0 }, 0.3)
+    tw(MainScale, { Scale = 1 }, 0.45, BACK)
+    tw(ToggleScale, { Scale = 0 }, 0.15)
+    task.delay(0.16, function() if Menu.open then ToggleBtn.Visible = false end end)
+    if CurrentTab then movePill(CurrentTab, true) end
+end
+function Menu.Hide()
+    if not Menu.open then return end
+    Menu.open = false
+    tw(Main, { GroupTransparency = 1 }, 0.2)
+    tw(MainScale, { Scale = 0.85 }, 0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+    task.delay(0.23, function() if not Menu.open then Main.Visible = false end end)
+    ToggleBtn.Visible = S.showToggleBtn
+    if S.showToggleBtn then
+        tw(ToggleScale, { Scale = 1 }, 0.5, BACK)
+    end
+end
+function Menu.Toggle() if Menu.open then Menu.Hide() else Menu.Show() end end
+
+MinBtn.MouseButton1Click:Connect(Menu.Hide)
+CloseBtn.MouseButton1Click:Connect(function() Notify("Viski Loader unloaded. Happy holidays!", 2); task.wait(0.4); Viski.Unload() end)
+Drag(TopBar, Main)
+Drag(ToggleBtn, ToggleBtn, Menu.Toggle)
+bind(UIS.InputBegan, function(i, gp)
+    if gp or i.UserInputType ~= Enum.UserInputType.Keyboard then return end
+    local kc = Enum.KeyCode[S.toggleKey]
+    if kc and i.KeyCode == kc then Menu.Toggle() end
+end)
+
+-- animations: gradient shimmer, twinkling bulbs, floating button, snow
+do
+    local t0 = os.clock()
+    bind(RunService.Heartbeat, function(dt)
+        local t = os.clock() - t0
+        if Menu.open then
+            TopGrad.Offset = Vector2.new(math.sin(t * 0.6) * 0.18, 0)
+            for i, b in ipairs(bulbs) do
+                local p = (math.sin(t * 2.6 + i * 0.9) + 1) / 2
+                b.BackgroundTransparency = 0.55 - p * 0.55
+            end
+            if S.snow then
+                Snow.Visible = true
+                for _, f in ipairs(flakes) do
+                    f.y += f.v * dt
+                    f.x += math.sin(t + f.ph) * 0.02 * dt
+                    if f.y > 1.02 then f.y = -0.03; f.x = math.random() end
+                    f.f.Position = UDim2.fromScale(f.x, f.y)
+                end
+            else Snow.Visible = false end
+        elseif ToggleBtn.Visible then
+            ToggleIcon.Rotation = math.sin(t * 2) * 9
+            ToggleIcon.Position = UDim2.fromOffset(0, math.sin(t * 3) * 2)
+        end
+    end)
+end
+
+----------------------------------------------------------------------
+-- ROLES (Murder Mystery 2)
+----------------------------------------------------------------------
+local Roles = { cache = {}, lookup = nil, dataAt = 0, busy = false }
+Roles.rank = { murderer = 1, sheriff = 2, hero = 2, innocent = 3, dead = 4, lobby = 5 }
+Roles.color = {
+    murderer = Color3.fromRGB(240, 64, 76),
+    sheriff  = Color3.fromRGB(64, 148, 255),
+    hero     = Color3.fromRGB(64, 148, 255),
+    innocent = Color3.fromRGB(70, 210, 120),
+    dead     = Color3.fromRGB(135, 140, 150),
+    lobby    = Color3.fromRGB(135, 140, 150),
+}
+Roles.label = { murderer = "Murderer", sheriff = "Sheriff", hero = "Hero", innocent = "Innocent", dead = "Dead", lobby = "Lobby" }
+function Roles.Get(p) return Roles.cache[p.UserId] or "innocent" end
+
+do
+    local remote
+    local function normalize(info)
+        if type(info) == "table" then
+            if info.Dead == true or info.Killed == true or info.IsDead == true or info.Alive == false then return "dead" end
+            info = info.Role or info.role or info.CurrentRole or info.Team or info.Class
+        end
+        local v = string.lower(tostring(info or "innocent")):gsub("[%s_%-]", "")
+        if v:find("murder", 1, true) or v:find("killer", 1, true) then return "murderer" end
+        if v:find("sheriff", 1, true) then return "sheriff" end
+        if v:find("hero", 1, true) then return "hero" end
+        if v:find("dead", 1, true) or v:find("killed", 1, true) then return "dead" end
+        return "innocent"
+    end
+    local function hasTool(p, name)
+        local c = p.Character
+        local t = c and c:FindFirstChild(name)
+        if t and t:IsA("Tool") then return true end
+        local bp = p:FindFirstChildOfClass("Backpack")
+        t = bp and bp:FindFirstChild(name)
+        return t ~= nil and t:IsA("Tool")
+    end
+    local function buildLookup(data)
+        local lk = {}
+        local rec = (type(data.Players) == "table" and data.Players) or data
+        for k, v in pairs(rec) do
+            lk[string.lower(tostring(k))] = v
+            if type(v) == "table" then
+                local aliases = { v.Name, v.PlayerName, v.Username, v.UserId }
+                for _, id in pairs(aliases) do
+                    if id ~= nil then lk[string.lower(tostring(id))] = v end
+                end
+            end
+        end
+        return lk
+    end
+    function Roles.Scan(useRemote)
+        if useRemote and not Roles.busy then
+            if not (remote and remote.Parent) then
+                local r = ReplicatedStorage:FindFirstChild("GetPlayerData", true)
+                remote = (r and r:IsA("RemoteFunction")) and r or nil
+            end
+            if remote then
+                Roles.busy = true
+                task.spawn(function()
+                    local ok, res = pcall(function() return remote:InvokeServer() end)
+                    Roles.busy = false
+                    if ok and type(res) == "table" then Roles.lookup = buildLookup(res); Roles.dataAt = os.clock() end
+                end)
+            end
+        end
+        local lk = (Roles.lookup and os.clock() - Roles.dataAt < (Roles.ttl or 8)) and Roles.lookup or nil
+        for _, p in ipairs(Players:GetPlayers()) do
+            local info = lk and (lk[string.lower(p.Name)] or lk[tostring(p.UserId)])
+            local char = p.Character
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            local alive = hum ~= nil and hum.Health > 0
+            local role
+            if info ~= nil then role = normalize(info) elseif lk then role = "lobby" else role = "innocent" end
+            if role ~= "lobby" and role ~= "dead" then
+                if not alive then role = "dead"
+                elseif hasTool(p, "Knife") then role = "murderer"
+                elseif role ~= "murderer" and hasTool(p, "Gun") then role = (role == "hero") and "hero" or "sheriff" end
+            end
+            Roles.cache[p.UserId] = role
+        end
+    end
+    function Roles.Sorted(hideDead, includeSelf)
+        local list = {}
+        for _, p in ipairs(Players:GetPlayers()) do
+            if includeSelf or p ~= LP then
+                local r = Roles.Get(p)
+                if not (hideDead and r == "dead") then table.insert(list, p) end
+            end
+        end
+        table.sort(list, function(a, b)
+            local ra, rb = Roles.rank[Roles.Get(a)] or 9, Roles.rank[Roles.Get(b)] or 9
+            if ra ~= rb then return ra < rb end
+            return string.lower(a.DisplayName) < string.lower(b.DisplayName)
+        end)
+        return list
+    end
+    function Roles.Find(role)
+        for _, p in ipairs(Players:GetPlayers()) do
+            if Roles.Get(p) == role then return p end
+        end
+    end
+    task.spawn(function()
+        local n = 0
+        while Viski.alive do
+            pcall(Roles.Scan, Roles.fast or n % 3 == 0)
+            n += 1
+            task.wait(Roles.fast and 0.2 or 0.5)
+        end
+    end)
+end
+local function myRole() return Roles.Get(LP) end
+
+----------------------------------------------------------------------
+-- ACTIONS: spectate • expose role • fling
+----------------------------------------------------------------------
+local Act = { spectating = nil, following = nil, flinging = false, flingTarget = nil, onFling = nil }
+
+function Act.StopSpectate()
+    Act.spectating = nil
+    local hum = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
+    if hum and Cam() then Cam().CameraSubject = hum end
+end
+function Act.Spectate(p)
+    if not p or p == LP then return end
+    if Act.spectating == p then Act.StopSpectate(); Notify("Stopped spectating", 2); return end
+    local cam = Cam()
+    local hum = p.Character and p.Character:FindFirstChildOfClass("Humanoid")
+    if not cam or not hum then Notify(p.DisplayName .. " has no character right now", 2.5, C.redHi); return end
+    Act.spectating = p
+    cam.CameraSubject = hum
+    Notify("Spectating " .. p.DisplayName, 2.5)
+end
+function Act.Follow(p)
+    if not p or p == LP then return end
+    if Act.following == p then Act.following = nil; Notify("Follow stopped", 2); return end
+    if not (p.Character and p.Character:FindFirstChild("HumanoidRootPart")) then
+        Notify("Player character is unavailable", 2.5, C.redHi); return
+    end
+    Act.following = p
+    Notify("Following " .. p.DisplayName, 2)
+end
+bind(RunService.Heartbeat, function()
+    local p = Act.spectating
+    if p then
+        if not p.Parent then Act.StopSpectate()
+        else
+            local hum = p.Character and p.Character:FindFirstChildOfClass("Humanoid")
+            if hum and Cam().CameraSubject ~= hum then Cam().CameraSubject = hum end
+        end
+    end
+    local target = Act.following
+    if target then
+        local targetRoot = target.Character and target.Character:FindFirstChild("HumanoidRootPart")
+        local myRoot = myHRP()
+        if not target.Parent or not targetRoot or not myRoot then
+            Act.following = nil
+        else
+            myRoot.CFrame = targetRoot.CFrame * CFrame.new(0, 0, 4)
+        end
+    end
+end)
+
+function Act.Chat(msg)
+    pcall(function()
+        if TextChatService.ChatVersion == Enum.ChatVersion.TextChatService then
+            local ch = TextChatService.TextChannels:FindFirstChild("RBXGeneral")
+            if ch then ch:SendAsync(msg) return end
+        end
+        local ev = ReplicatedStorage:FindFirstChild("DefaultChatSystemChatEvents")
+        local say = ev and ev:FindFirstChild("SayMessageRequest")
+        if say then say:FireServer(msg, "All") end
+    end)
+end
+function Act.Expose(p)
+    local r = Roles.label[Roles.Get(p)]
+    Act.Chat(p.DisplayName .. " is the " .. r)
+    Notify("Exposed " .. p.DisplayName .. " as " .. r, 2.5)
+end
+
+function Act.StopFling() Act.flinging = false end
+
+----------------------------------------------------------------------
+-- SKIDFLING — port of Zyn-ic/MM2-AutoFarm Fling/source.lua
+-- https://github.com/Zyn-ic/MM2-AutoFarm/blob/main/Fling/source.lua
+----------------------------------------------------------------------
+local Skid = {
+    baseVel = 9e7,     -- source velocity
+    baseRef = 14000,   -- default S.flingPower; slider maps 1:1 at default
+    rot     = 9e8,     -- source angular velocity
+    bodyVel = 9e8,     -- BodyVelocity anchor in the source
+    success = 500,     -- "target is airborne" threshold
+}
+
+local function skid_char()
+    local char = LP.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    return char, hum, hum and hum.RootPart
+end
+
+local function skid_setPivot(char, target)
+    pcall(function()
+        if char.PivotTo then char:PivotTo(target)
+        else char:SetPrimaryPartCFrame(target) end
+    end)
+end
+
+-- one kick: teleport own character onto basePart at offset/angle, then slam velocity
+local function skid_kick(char, root, basePart, offset, ang, vel, rot)
+    if not (root and root.Parent and basePart and basePart.Parent) then return end
+    local target = CFrame.new(basePart.Position) * offset * ang
+    root.CFrame = target
+    skid_setPivot(char, target)
+    root.AssemblyLinearVelocity  = Vector3.new(vel, vel * 10, vel)
+    root.AssemblyAngularVelocity = Vector3.new(rot, rot, rot)
+end
+
+-- the source's loop: several offsets at rotating angles until the target is airborne
+local function skid_slam(char, root, basePart, tChar, tHum, tPlayer, vel, rot, stopFn)
+    local timeout = os.clock() + math.clamp(tonumber(S.flingTime) or 2.5, 0.5, 6)
+    local angle = 0
+    repeat
+        if not (root and root.Parent and basePart and basePart.Parent) then break end
+        if stopFn and stopFn() then break end
+        if basePart.AssemblyLinearVelocity.Magnitude < 50 then
+            angle += 100
+            local a  = CFrame.Angles(math.rad(angle), 0, 0)
+            local mv = tHum.MoveDirection * (basePart.AssemblyLinearVelocity.Magnitude / 1.25)
+            skid_kick(char, root, basePart, CFrame.new(0, 1.5, 0) + mv, a, vel, rot) task.wait()
+            skid_kick(char, root, basePart, CFrame.new(0, -1.5, 0) + mv, a, vel, rot) task.wait()
+            skid_kick(char, root, basePart, CFrame.new(2.25, 1.5, -2.25) + mv, a, vel, rot) task.wait()
+            skid_kick(char, root, basePart, CFrame.new(-2.25, -1.5, 2.25) + mv, a, vel, rot) task.wait()
+            skid_kick(char, root, basePart, CFrame.new(0, 1.5, 0) + tHum.MoveDirection, a, vel, rot) task.wait()
+            skid_kick(char, root, basePart, CFrame.new(0, -1.5, 0) + tHum.MoveDirection, a, vel, rot) task.wait()
+        else
+            -- target already moving: alternate offsets using its own speed
+            local ws  = tHum.WalkSpeed
+            local tRoot = tHum.RootPart
+            local tv  = tRoot and tRoot.AssemblyLinearVelocity.Magnitude or 0
+            local a90 = CFrame.Angles(math.rad(90), 0, 0)
+            local a0  = CFrame.Angles(0, 0, 0)
+            skid_kick(char, root, basePart, CFrame.new(0, 1.5, ws), a90, vel, rot) task.wait()
+            skid_kick(char, root, basePart, CFrame.new(0, -1.5, -ws), a0, vel, rot) task.wait()
+            skid_kick(char, root, basePart, CFrame.new(0, 1.5, ws), a90, vel, rot) task.wait()
+            skid_kick(char, root, basePart, CFrame.new(0, 1.5, tv / 1.25), a90, vel, rot) task.wait()
+            skid_kick(char, root, basePart, CFrame.new(0, -1.5, -tv / 1.25), a0, vel, rot) task.wait()
+            skid_kick(char, root, basePart, CFrame.new(0, 1.5, tv / 1.25), a90, vel, rot) task.wait()
+            skid_kick(char, root, basePart, CFrame.new(0, -1.5, 0), a90, vel, rot) task.wait()
+            skid_kick(char, root, basePart, CFrame.new(0, -1.5, 0), a0, vel, rot) task.wait()
+            skid_kick(char, root, basePart, CFrame.new(0, -1.5, 0), CFrame.Angles(math.rad(-90), 0, 0), vel, rot) task.wait()
+            skid_kick(char, root, basePart, CFrame.new(0, -1.5, 0), a0, vel, rot) task.wait()
+        end
+    until basePart.AssemblyLinearVelocity.Magnitude > Skid.success
+        or basePart.Parent ~= tChar
+        or tPlayer.Parent ~= Players
+        or tChar ~= tPlayer.Character
+        or tHum.Sit
+        or tHum.Health <= 0
+        or os.clock() > timeout
+end
+
+function Act.Fling(p)
+    if not p or p == LP or not p.Parent then return end
+    if Act.flinging then Notify("Already flinging someone", 2); return end
+    local char, hum, root = skid_char()
+    local tChar = p.Character
+    local tHum  = tChar and tChar:FindFirstChildOfClass("Humanoid")
+    local tRoot = tHum and tHum.RootPart
+    local tHead = tChar and tChar:FindFirstChild("Head")
+    if not (char and hum and root and hum.Health > 0) then Notify("Your character is not ready", 2, C.redHi); return end
+    if not (tChar and tHum and tRoot) then Notify(p.DisplayName .. " is not in the map", 2, C.redHi); return end
+    if tHum.Sit then Notify(p.DisplayName .. " is sitting", 2, C.redHi); return end
+
+    -- slider mapping: default S.flingPower (14000) == the source's 9e7
+    local mult = math.clamp((tonumber(S.flingPower) or Skid.baseRef) / Skid.baseRef, 0.25, 2)
+    local vel, rot = Skid.baseVel * mult, Skid.rot * mult
+
+    Act.flinging, Act.flingTarget = true, p
+    if Act.onFling then Act.onFling(p) end
+
+    local oldPos = root.CFrame
+    local oldFall, hasFall = nil, false
+    pcall(function()
+        oldFall = workspace.FallenPartsDestroyHeight
+        hasFall = true
+        workspace.FallenPartsDestroyHeight = -1e9
+    end)
+
+    task.spawn(function()
+        local bv, anchored = nil, false
+        pcall(function()
+            bv = Instance.new("BodyVelocity")
+            bv.Name = "ViskiSkidVel"
+            bv.Parent = root
+            bv.Velocity = Vector3.new(Skid.bodyVel, Skid.bodyVel, Skid.bodyVel)
+            bv.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
+            pcall(function() hum:SetStateEnabled(Enum.HumanoidStateType.Seated, false) end)
+            anchored = true
+
+            if Cam() then
+                if tHead then Cam().CameraSubject = tHead
+                elseif tRoot then Cam().CameraSubject = tRoot end
+            end
+
+            -- pick the part to overlap: Head if the target is tall (R15), else RootPart
+            local basePart
+            if tRoot and tHead and (tRoot.Position - tHead.Position).Magnitude > 5 then basePart = tHead
+            elseif tRoot then basePart = tRoot
+            elseif tHead then basePart = tHead
+            else
+                local acc = tChar:FindFirstChildOfClass("Accessory")
+                local handle = acc and acc:FindFirstChild("Handle")
+                basePart = handle
+            end
+
+            if basePart then
+                skid_slam(char, root, basePart, tChar, tHum, p, vel, rot,
+                    function() return not Act.flinging or not Viski.alive end)
+            end
+        end)
+
+        if anchored then
+            pcall(function() if bv then bv:Destroy() end end)
+            pcall(function() hum:SetStateEnabled(Enum.HumanoidStateType.Seated, true) end)
+            pcall(function() if Cam() then Cam().CameraSubject = hum end end)
+        end
+
+        -- back to the spot we started from
+        pcall(function()
+            local _, hum2, root2 = skid_char()
+            if not (root2 and root2.Parent and hum2) then return end
+            local c = root2.Parent
+            local t0 = os.clock()
+            repeat
+                root2.CFrame = oldPos * CFrame.new(0, 0.5, 0)
+                skid_setPivot(c, oldPos * CFrame.new(0, 0.5, 0))
+                pcall(function() hum2:ChangeState(Enum.HumanoidStateType.GettingUp) end)
+                for _, x in ipairs(c:GetChildren()) do
+                    if x:IsA("BasePart") then
+                        x.AssemblyLinearVelocity  = Vector3.zero
+                        x.AssemblyAngularVelocity = Vector3.zero
+                    end
+                end
+                task.wait()
+            until (root2.Position - oldPos.Position).Magnitude < 25
+                or os.clock() - t0 > 3
+                or not Viski.alive
+        end)
+
+        if hasFall then pcall(function() workspace.FallenPartsDestroyHeight = oldFall end) end
+        Act.flinging, Act.flingTarget = false, nil
+        if Act.onFling then Act.onFling(nil) end
+    end)
+end
+
+----------------------------------------------------------------------
+-- PROFILES above heads (+ click popup)
+----------------------------------------------------------------------
+local Prof = { enabled = false, items = {} }
+do
+    local PGui = New("ScreenGui", { Name = "ViskiProfiles", ResetOnSpawn = false, IgnoreGuiInset = true,
+        ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 20 })
+    protect(PGui)
+
+    -- popup -------------------------------------------------------------
+    local Pop = New("Frame", { Parent = PGui, Size = UDim2.fromOffset(204, 92), BackgroundColor3 = C.bg, Visible = false, ZIndex = 30 })
+    Corner(Pop, 12)
+    local PopStroke = Stroke(Pop, C.gold, 2, 0.1)
+    local PopScale = New("UIScale", { Parent = Pop, Scale = 0.6 })
+    local popAv = New("ImageLabel", { Parent = Pop, Position = UDim2.fromOffset(10, 10), Size = UDim2.fromOffset(38, 38),
+        BackgroundColor3 = C.card, ZIndex = 31 })
+    New("UICorner", { Parent = popAv, CornerRadius = UDim.new(1, 0) })
+    local popAvStroke = Stroke(popAv, C.green, 2.5)
+
+    local popTarget
+    local function closePop()
+        if not Pop.Visible then return end
+        Pop.Visible = false
+        popTarget = nil
+    end
+    local function popBtn(symbol, x, cb, tooltip)
+        local b = New("TextButton", { Parent = Pop, Position = UDim2.fromOffset(x, 48), Size = UDim2.fromOffset(34, 34),
+            BackgroundColor3 = C.card, Text = symbol, TextColor3 = C.snow, Font = Enum.Font.GothamBold,
+            TextSize = 19, AutoButtonColor = false, ZIndex = 31 })
+        Corner(b, 8); Stroke(b, C.line, 1, 0.4); pressFx(b)
+        b.Activated:Connect(function() local p = popTarget; if p then cb(p) end end)
+        Viski.Icon(b, ({ Teleport = "locate-fixed", Follow = "footprints", Spectate = "eye", Close = "x" })[tooltip] or "circle", 18)
+        b:SetAttribute("Tooltip", tooltip or "")
+        return b
+    end
+    popBtn("⌖", 10, function(p) if Act.Teleport then Act.Teleport(p) end; closePop() end, "Teleport")
+    local followBtn = popBtn("↗", 52, function(p) Act.Follow(p); closePop() end, "Follow")
+    local eyeBtn = popBtn("◉", 94, function(p) Act.Spectate(p); closePop() end, "Spectate")
+    popBtn("✕", 136, function() closePop() end, "Close")
+
+    -- A persistent on-screen eye control appears while spectating.
+    local spectateStop = New("TextButton", { Parent = PGui, AnchorPoint = Vector2.new(1, 1),
+        Position = UDim2.new(1, -18, 1, -90), Size = UDim2.fromOffset(46, 46),
+        BackgroundColor3 = C.red, Text = "◉", TextColor3 = C.snow, Font = Enum.Font.GothamBold,
+        TextSize = 23, AutoButtonColor = false, Visible = false, ZIndex = 60 })
+    Corner(spectateStop, 23); Stroke(spectateStop, C.snow, 1, 0.25)
+    Viski.Icon(spectateStop, "eye-off", 23)
+    spectateStop.Activated:Connect(function() Act.StopSpectate() end)
+    local followStop = New("TextButton", { Parent = PGui, AnchorPoint = Vector2.new(1, 1),
+        Position = UDim2.new(1, -18, 1, -144), Size = UDim2.fromOffset(46, 46),
+        BackgroundColor3 = C.card, Text = "↗", TextColor3 = C.snow, Font = Enum.Font.GothamBold,
+        TextSize = 22, AutoButtonColor = false, Visible = false, ZIndex = 60 })
+    Corner(followStop, 23); Stroke(followStop, C.red, 1.5, 0.15)
+    Viski.Icon(followStop, "footprints", 22)
+    followStop.Activated:Connect(function() Act.following = nil end)
+    bind(RunService.Heartbeat, function()
+        spectateStop.Visible = Act.spectating ~= nil
+        followStop.Visible = Act.following ~= nil
+    end)
+
+    -- Close the popup when the user taps/clicks anywhere outside it.
+    bind(UIS.InputBegan, function(input, processed)
+        if not Pop.Visible or processed then return end
+        if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
+        local pos = Vector2.new(input.Position.X, input.Position.Y)
+        local p, s = Pop.AbsolutePosition, Pop.AbsoluteSize
+        local inside = pos.X >= p.X and pos.X <= p.X + s.X and pos.Y >= p.Y and pos.Y <= p.Y + s.Y
+        if not inside then closePop() end
+    end)
+
+    local function openPop(p, anchor)
+        popTarget = p
+        local vp = Cam().ViewportSize
+        local x = math.clamp(anchor.X - 100, 6, math.max(6, vp.X - 206))
+        local y = math.clamp(anchor.Y + 6, 6, math.max(6, vp.Y - 164))
+        Pop.Position = UDim2.fromOffset(x, y)
+        popAv.Image = "rbxthumb://type=AvatarHeadShot&id=" .. p.UserId .. "&w=150&h=150"
+        Pop.Visible = true
+        PopScale.Scale = 0.8
+        tw(PopScale, { Scale = 1 }, 0.2, BACK)
+    end
+    bind(RunService.Heartbeat, function()
+        if Pop.Visible and popTarget then
+            local r = Roles.Get(popTarget)
+            popAv.Image = "rbxthumb://type=AvatarHeadShot&id=" .. popTarget.UserId .. "&w=150&h=150"
+            tw(popAvStroke, { Color = Roles.color[r] }, 0.2)
+            PopStroke.Color = Roles.color[r]
+            if not popTarget.Parent then closePop() end
+        end
+    end)
+
+    -- profile items -----------------------------------------------------
+    local function layout(it)
+        local s = S.profileSize
+        it.size = s
+        it.root.Size = UDim2.fromOffset(s + 50, s + 18)
+        it.av.Size = UDim2.fromOffset(s, s)
+        it.name.Position = UDim2.fromOffset(0, s + 2)
+        it.name.Size = UDim2.new(1, 0, 0, 14)
+        it.stroke.Thickness = math.max(2, s / 12)
+    end
+    local function makeItem(p)
+        local it = {}
+        it.root = New("Frame", { Parent = PGui, AnchorPoint = Vector2.new(0.5, 1), BackgroundTransparency = 1, Visible = false })
+        it.av = New("ImageButton", { Parent = it.root, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromScale(0.5, 0),
+            BackgroundColor3 = C.card, AutoButtonColor = false, ZIndex = 5,
+            Image = "rbxthumb://type=AvatarHeadShot&id=" .. p.UserId .. "&w=150&h=150" })
+        New("UICorner", { Parent = it.av, CornerRadius = UDim.new(1, 0) })
+        it.stroke = Stroke(it.av, C.green, 3)
+        it.name = New("TextLabel", { Parent = it.root, BackgroundTransparency = 1, Font = Enum.Font.GothamBold, TextSize = 11,
+            TextColor3 = C.snow, TextStrokeTransparency = 1, Text = "", Visible = false, ZIndex = 5 })
+        it.scale = New("UIScale", { Parent = it.av, Scale = 1 })
+        it.av.MouseEnter:Connect(function() tw(it.scale, { Scale = 1.15 }, 0.15, BACK) end)
+        it.av.MouseLeave:Connect(function() tw(it.scale, { Scale = 1 }, 0.2) end)
+        it.av.MouseButton1Click:Connect(function()
+            tw(it.scale, { Scale = 0.9 }, 0.06); task.delay(0.07, function() tw(it.scale, { Scale = 1.1 }, 0.25, BACK) end)
+            openPop(p, it.av.AbsolutePosition + Vector2.new(it.av.AbsoluteSize.X / 2, it.av.AbsoluteSize.Y))
+        end)
+        layout(it)
+        Prof.items[p] = it
+        return it
+    end
+    bind(Players.PlayerRemoving, function(p)
+        local it = Prof.items[p]
+        if it then it.root:Destroy(); Prof.items[p] = nil end
+        if popTarget == p then closePop() end
+    end)
+    local wasOn = false
+    bind(RunService.RenderStepped, function()
+        if not Prof.enabled then
+            if wasOn then
+                wasOn = false
+                for _, it in pairs(Prof.items) do it.root.Visible = false end
+                closePop()
+            end
+            return
+        end
+        wasOn = true
+        local cam = Cam()
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= LP then
+                local it = Prof.items[p] or makeItem(p)
+                local role = Roles.Get(p)
+                local head = p.Character and p.Character:FindFirstChild("Head")
+                local show = false
+                if head and not (S.hideDead and role == "dead") then
+                    local pos, on = cam:WorldToViewportPoint(head.Position + Vector3.new(0, 2.2, 0))
+                    if on and pos.Z > 0 then
+                        it.root.Position = UDim2.fromOffset(pos.X, pos.Y)
+                        show = true
+                    end
+                end
+                if show and not it.root.Visible then
+                    it.root.Visible = true
+                    it.scale.Scale = 0.3; tw(it.scale, { Scale = 1 }, 0.4, BACK)
+                elseif not show then it.root.Visible = false end
+                if show then
+                    if it.size ~= S.profileSize then layout(it) end
+                    if it.role ~= role then
+                        it.role = role
+                        tw(it.stroke, { Color = Roles.color[role] }, 0.25)
+                        tw(it.name, { TextColor3 = Roles.color[role] }, 0.25)
+                    end
+                    it.name.Visible = false
+                    local dead = (role == "dead" or role == "lobby")
+                    it.av.ImageTransparency = dead and 0.45 or 0
+                end
+            end
+        end
+    end)
+    onUnload(function() Prof.enabled = false; Act.StopSpectate(); Act.following = nil end)
+end
+
+----------------------------------------------------------------------
+-- FLING MENU (draggable • mobile friendly • minimizable)
+----------------------------------------------------------------------
+local FlingUI = {}
+do
+    local FGui = New("ScreenGui", { Name = "ViskiFling", ResetOnSpawn = false, IgnoreGuiInset = true,
+        ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 40 })
+    protect(FGui)
+    local touch = UIS.TouchEnabled
+    local W, H = touch and 262 or 250, touch and 340 or 330
+    local ROW = touch and 50 or 44
+
+    local Win = New("CanvasGroup", { Parent = FGui, Position = UDim2.new(1, -W - 14, 0.5, -H / 2), Size = UDim2.fromOffset(W, H),
+        BackgroundColor3 = C.bg, Visible = false, GroupTransparency = 1, ZIndex = 2 })
+    Corner(Win, 13); Stroke(Win, C.gold, 1.6, 0.3)
+    local WinScale = New("UIScale", { Parent = Win, Scale = 0.8 })
+    local Head = New("Frame", { Parent = Win, Size = UDim2.new(1, 0, 0, 38), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, ZIndex = 3 })
+    New("UIGradient", { Parent = Head, Color = ColorSequence.new(Color3.fromRGB(176, 28, 44), Color3.fromRGB(18, 96, 64)) })
+    local title = Txt(Head, { Text = "🌀 Fling", Position = UDim2.fromOffset(12, 0), Size = UDim2.new(1, -60, 0, 22), Font = Enum.Font.GothamBlack,
+        TextColor3 = C.snow, ZIndex = 4 }, 16)
+    local status = Txt(Head, { Text = "Tap a player to fling", Position = UDim2.fromOffset(13, 21), Size = UDim2.new(1, -60, 0, 14),
+        TextColor3 = C.gold, ZIndex = 4 }, 10)
+    textReg[title], textReg[status] = nil, nil
+    title.TextSize, status.TextSize = 16, 10
+    local minB = New("TextButton", { Parent = Head, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -8, 0.5, 0),
+        Size = UDim2.fromOffset(32, 26), BackgroundColor3 = Color3.fromRGB(30, 60, 52), Text = "–", Font = Enum.Font.GothamBlack,
+        TextSize = 18, TextColor3 = C.snow, AutoButtonColor = false, ZIndex = 5 })
+    Corner(minB, 8); pressFx(minB)
+    Viski.Icon(minB, "minus", 17)
+
+    local ctrl = New("Frame", { Parent = Win, Position = UDim2.fromOffset(8, 44), Size = UDim2.new(1, -16, 0, 26), BackgroundTransparency = 1, ZIndex = 3 })
+    New("UIListLayout", { Parent = ctrl, FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 6),
+        VerticalAlignment = Enum.VerticalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder })
+    MiniCheck(ctrl, "Hide Deads", S.flingHideDead, function(v) S.flingHideDead = v; Save(); FlingUI.sig = nil end, 1)
+    local stopB = New("TextButton", { Parent = ctrl, Size = UDim2.fromOffset(60, 24), BackgroundColor3 = C.red, Text = "Stop",
+        Font = Enum.Font.GothamBold, TextSize = 12, TextColor3 = C.snow, AutoButtonColor = false, LayoutOrder = 2, ZIndex = 4 })
+    Corner(stopB, 7); pressFx(stopB)
+    stopB.MouseButton1Click:Connect(Act.StopFling)
+
+    local List = New("ScrollingFrame", { Parent = Win, Position = UDim2.fromOffset(6, 76), Size = UDim2.new(1, -12, 1, -82),
+        BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3, ScrollBarImageColor3 = C.gold,
+        AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(), ZIndex = 3 })
+    New("UIListLayout", { Parent = List, Padding = UDim.new(0, 5), SortOrder = Enum.SortOrder.LayoutOrder })
+    New("UIPadding", { Parent = List, PaddingRight = UDim.new(0, 5) })
+
+    -- minimized pill
+    local PillB = New("TextButton", { Parent = FGui, Size = UDim2.fromOffset(94, 36), BackgroundColor3 = C.red, Text = "",
+        AutoButtonColor = false, Visible = false, ZIndex = 5 })
+    Corner(PillB, 18); Stroke(PillB, C.gold, 1.8, 0.1)
+    local PillScale = New("UIScale", { Parent = PillB, Scale = 0 })
+    Txt(PillB, { Text = "🌀 Fling", Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center, Font = Enum.Font.GothamBold,
+        TextColor3 = C.snow, ZIndex = 6 }, 14)
+
+    FlingUI.open, FlingUI.minimized = false, false
+    local function showWin()
+        FlingUI.minimized = false
+        Win.Visible = true; Win.GroupTransparency = 1; WinScale.Scale = 0.8
+        tw(Win, { GroupTransparency = 0 }, 0.25); tw(WinScale, { Scale = 1 }, 0.4, BACK)
+        tw(PillScale, { Scale = 0 }, 0.12)
+        task.delay(0.13, function() if not FlingUI.minimized then PillB.Visible = false end end)
+    end
+    local function minimize()
+        FlingUI.minimized = true
+        PillB.Position = UDim2.new(Win.Position.X.Scale, Win.Position.X.Offset, Win.Position.Y.Scale, Win.Position.Y.Offset)
+        PillB.Visible = true; PillScale.Scale = 0
+        tw(PillScale, { Scale = 1 }, 0.4, BACK)
+        tw(Win, { GroupTransparency = 1 }, 0.18); tw(WinScale, { Scale = 0.85 }, 0.2)
+        task.delay(0.2, function() if FlingUI.minimized then Win.Visible = false end end)
+    end
+    function FlingUI.Set(on)
+        FlingUI.open = on
+        if on then showWin()
+        else
+            FlingUI.minimized = false
+            tw(Win, { GroupTransparency = 1 }, 0.18); tw(WinScale, { Scale = 0.85 }, 0.2)
+            tw(PillScale, { Scale = 0 }, 0.15)
+            task.delay(0.2, function() if not FlingUI.open then Win.Visible = false; PillB.Visible = false end end)
+        end
+    end
+    minB.MouseButton1Click:Connect(minimize)
+    Drag(Head, Win)
+    Drag(PillB, PillB, function() if FlingUI.open then showWin() end end)
+
+    Act.onFling = function(p)
+        status.Text = p and ("Flinging " .. p.DisplayName .. "…") or "Tap a player to fling"
+        status.TextColor3 = p and C.snow or C.gold
+    end
+
+    local function buildRows(list)
+        for _, c in ipairs(List:GetChildren()) do if c:IsA("GuiObject") then c:Destroy() end end
+        for i, p in ipairs(list) do
+            local role = Roles.Get(p)
+            local col = Roles.color[role]
+            local b = New("TextButton", { Parent = List, Size = UDim2.new(1, 0, 0, ROW), BackgroundColor3 = C.card, Text = "",
+                AutoButtonColor = false, LayoutOrder = i, ZIndex = 4 })
+            Corner(b, 10); Stroke(b, col, 1.4, 0.5); pressFx(b)
+            local av = New("ImageLabel", { Parent = b, Position = UDim2.fromOffset(7, (ROW - 34) / 2), Size = UDim2.fromOffset(34, 34),
+                BackgroundColor3 = C.bg, ZIndex = 5, ImageTransparency = (role == "dead" or role == "lobby") and 0.4 or 0,
+                Image = "rbxthumb://type=AvatarHeadShot&id=" .. p.UserId .. "&w=100&h=100" })
+            New("UICorner", { Parent = av, CornerRadius = UDim.new(1, 0) })
+            Stroke(av, col, 2)
+            local n = Txt(b, { Text = p.DisplayName, Position = UDim2.fromOffset(50, 6), Size = UDim2.new(1, -58, 0, 18), TextColor3 = col,
+                Font = Enum.Font.GothamBold, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 5 }, 14)
+            local r = Txt(b, { Text = Roles.label[role], Position = UDim2.fromOffset(50, 24), Size = UDim2.new(1, -58, 0, 16),
+                TextColor3 = col, TextTransparency = 0.25, ZIndex = 5 }, 11)
+            textReg[n], textReg[r] = nil, nil
+            n.TextSize, r.TextSize = 14, 11
+            b.MouseEnter:Connect(function() tw(b, { BackgroundColor3 = C.cardHover }, 0.1) end)
+            b.MouseLeave:Connect(function() tw(b, { BackgroundColor3 = C.card }, 0.15) end)
+            b.MouseButton1Click:Connect(function() Act.Fling(p) end)
+        end
+    end
+    task.spawn(function()
+        while Viski.alive do
+            if FlingUI.open and not FlingUI.minimized then
+                local list = Roles.Sorted(S.flingHideDead, false)
+                local parts = { tostring(S.flingHideDead) }
+                for _, p in ipairs(list) do parts[#parts + 1] = p.UserId .. ":" .. Roles.Get(p) end
+                local sig = table.concat(parts, ",")
+                if sig ~= FlingUI.sig then FlingUI.sig = sig; buildRows(list) end
+            end
+            task.wait(0.4)
+        end
+    end)
+    onUnload(function() Act.StopFling() end)
+end
+
+----------------------------------------------------------------------
+-- SHARED GAME HELPERS
+----------------------------------------------------------------------
+local function myChar() return LP.Character end
+local function myHRP() local c = LP.Character; return c and c:FindFirstChild("HumanoidRootPart") end
+local function myHum() local c = LP.Character; return c and c:FindFirstChildOfClass("Humanoid") end
+local function playerHasTool(p, name)
+    local c = p.Character
+    local t = c and c:FindFirstChild(name)
+    if t and t:IsA("Tool") then return true end
+    local bp = p:FindFirstChildOfClass("Backpack")
+    t = bp and bp:FindFirstChild(name)
+    return t ~= nil and t:IsA("Tool")
+end
+local Menu_Resized = {}
+
+----------------------------------------------------------------------
+-- TAB: HOME
+----------------------------------------------------------------------
+local Home = NewTab("Home", "🏠")
+do
+    Home:Section("Welcome")
+    local hello = Home:Label("")
+    Home:Section("Live Info")
+    local info = Home:Label("")
+    Home:Section("Quick Tips")
+    Home:Label("• Press <b>–</b> to minimize. Tap the 🎄 bubble (or your menu key) to bring it back.\n• Drag the top bar to move the menu.\n• Everything is resizable in <b>Settings</b>.")
+
+    local function daysToXmas()
+        local now = os.date("*t")
+        if now.month == 12 and now.day == 25 then return "🎅 <b>Merry Christmas!</b>" end
+        local y = now.year
+        local t = os.time({ year = y, month = 12, day = 25, hour = 0 })
+        if os.time() > t + 86400 then t = os.time({ year = y + 1, month = 12, day = 25, hour = 0 }) end
+        local d = math.ceil((t - os.time()) / 86400)
+        return "🎁 <b>" .. d .. "</b> day" .. (d == 1 and "" or "s") .. " until Christmas"
+    end
+    local fps, acc, frames = 60, 0, 0
+    bind(RunService.RenderStepped, function(dt) acc += dt; frames += 1; if acc >= 0.5 then fps = math.floor(frames / acc + 0.5); acc, frames = 0, 0 end end)
+    task.spawn(function()
+        while Viski.alive do
+            if Menu.open and CurrentTab == Home then
+                hello:Set("Hey <b>" .. LP.DisplayName .. "</b>! Welcome to <font color='#FFCD5C'>Viski Loader</font>.\n" .. daysToXmas())
+                local ping = 0
+                pcall(function() ping = math.floor(game:GetService("Stats").Network.ServerStatsItem["Data Ping"]:GetValue() + 0.5) end)
+                local r = Roles.Get(LP)
+                local rc = Roles.color[r]
+                local hex = string.format("#%02X%02X%02X", math.floor(rc.R * 255 + 0.5), math.floor(rc.G * 255 + 0.5), math.floor(rc.B * 255 + 0.5))
+                info:Set("Role: <font color='" .. hex .. "'><b>" .. Roles.label[r] .. "</b></font>\nPlayers: <b>" .. #Players:GetPlayers() ..
+                    "</b>   •   FPS: <b>" .. fps .. "</b>   •   Ping: <b>" .. ping .. " ms</b>")
+            end
+            task.wait(0.5)
+        end
+    end)
+end
+
+----------------------------------------------------------------------
+-- TAB: PLAYER
+----------------------------------------------------------------------
+Viski.Panic = {}
+Viski.PToggle = function(tab, name, default, cb)
+    local t = tab:Toggle(name, default, cb)
+    table.insert(Viski.Panic, t)
+    return t
+end
+local PlayerTab = NewTab("Player", "👤")
+local PlayerManagerTab = NewTab("Player Manager", "👥")
+local MapTab = NewTab("Map", "🗺️")
+local Move = { noclip = false, ws = false, wsv = 32, jp = false, jpv = 70, inf = false, fly = false, flyv = 60,
+    antiFling = false, antiVoid = false, lastSafeCFrame = nil }
+local Farm = { on = false, method = "Tween", speed = 26, maxCoins = 40, collected = 0, autoReset = false, avoid = true,
+    skip = {}, tries = {}, gen = 0, container = nil }
+
+-- PLAYER MANAGER + MAP TELEPORTS
+local function teleportToPlayer(target)
+    local root = myHRP()
+    local targetRoot = target and target.Character and target.Character:FindFirstChild("HumanoidRootPart")
+    if not root or not targetRoot then Notify("Player is not in the map", 2, C.redHi); return end
+    root.CFrame = targetRoot.CFrame * CFrame.new(0, 0, 3)
+    Notify("Teleported to " .. target.DisplayName, 2, C.green)
+end
+Act.Teleport = teleportToPlayer
+local function findMapPart(words, excludeWords)
+    local matches = {}
+    for _, obj in ipairs(workspace:GetDescendants()) do
+        if obj:IsA("BasePart") then
+            local n = string.lower(obj.Name)
+            local path = string.lower(obj:GetFullName())
+            local excluded = false
+            for _, word in ipairs(excludeWords or {}) do
+                if path:find(word, 1, true) then excluded = true; break end
+            end
+            if not excluded then
+                for _, word in ipairs(words) do
+                    if n:find(word, 1, true) then matches[#matches + 1] = obj; break end
+                end
+            end
+        end
+    end
+    table.sort(matches, function(a, b) return #a:GetFullName() < #b:GetFullName() end)
+    return matches[1]
+end
+local function teleportToMapPart(words, label, excludeWords)
+    local part = findMapPart(words, excludeWords)
+    local root = myHRP()
+    if not part or not root then Notify(label .. " location not found", 2.5, C.redHi); return end
+    root.CFrame = part.CFrame + Vector3.new(0, 4, 0)
+    Notify("Teleported to " .. label, 2, C.green)
+end
+
+do
+    PlayerManagerTab:Section("Players & Roles")
+    PlayerManagerTab:Label("View player names, usernames and detected roles. Use TP to move to a player.")
+    local list = New("Frame", { Parent = PlayerManagerTab.Scroll, Size = UDim2.new(1, -4, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundTransparency = 1, ZIndex = 5 })
+    local layout = New("UIListLayout", { Parent = list, Padding = UDim.new(0, 5), SortOrder = Enum.SortOrder.LayoutOrder })
+    local signature
+    local function rebuild()
+        for _, child in ipairs(list:GetChildren()) do if child:IsA("GuiObject") then child:Destroy() end end
+        local players = Roles.Sorted(false, false)
+        for i, p in ipairs(players) do
+            local role = Roles.Get(p)
+            local color = Roles.color[role] or C.text
+            local row = New("Frame", { Parent = list, Size = UDim2.new(1, 0, 0, 48), BackgroundColor3 = C.card,
+                BorderSizePixel = 0, LayoutOrder = i, ZIndex = 6 })
+            Corner(row, 8); Stroke(row, color, 1, 0.55)
+            New("TextLabel", { Parent = row, Position = UDim2.fromOffset(10, 4), Size = UDim2.new(1, -82, 0, 19),
+                BackgroundTransparency = 1, Text = p.DisplayName .. "  (" .. p.Name .. ")", TextColor3 = C.text,
+                Font = Enum.Font.GothamBold, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left,
+                TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 7 })
+            New("TextLabel", { Parent = row, Position = UDim2.fromOffset(10, 24), Size = UDim2.new(1, -82, 0, 17),
+                BackgroundTransparency = 1, Text = Roles.label[role] or role, TextColor3 = color,
+                Font = Enum.Font.Gotham, TextSize = 11, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 7 })
+            local tp = New("TextButton", { Parent = row, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -7, 0.5, 0),
+                Size = UDim2.fromOffset(54, 30), BackgroundColor3 = C.red, Text = "TP", TextColor3 = C.snow,
+                Font = Enum.Font.GothamBold, TextSize = 12, AutoButtonColor = false, ZIndex = 8 })
+            Corner(tp, 7)
+            tp.Activated:Connect(function() teleportToPlayer(p) end)
+        end
+        list.Size = UDim2.new(1, -4, 0, layout.AbsoluteContentSize.Y)
+    end
+    task.spawn(function()
+        while Viski.alive do
+            if PlayerManagerTab.Holder.Visible then
+                local parts = {}
+                for _, p in ipairs(Roles.Sorted(false, false)) do parts[#parts + 1] = p.UserId .. ":" .. Roles.Get(p) end
+                local sig = table.concat(parts, "|")
+                if sig ~= signature then signature = sig; pcall(rebuild) end
+            end
+            task.wait(0.6)
+        end
+    end)
+
+    MapTab:Section("Map Teleports")
+    MapTab:Button("Lobby", function()
+        teleportToMapPart({ "lobby", "intermission" }, "Lobby")
+    end, C.red)
+    MapTab:Button("Match", function()
+        teleportToMapPart({ "mapspawn", "playerspawn", "spawnlocation", "spawn" }, "Match", { "lobby", "intermission" })
+    end, C.red)
+    MapTab:Button("Random Innocent", function()
+        local choices = {}
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= LP and Roles.Get(p) == "innocent" then
+                local h = p.Character and p.Character:FindFirstChildOfClass("Humanoid")
+                local r = p.Character and p.Character:FindFirstChild("HumanoidRootPart")
+                if h and h.Health > 0 and r then choices[#choices + 1] = p end
+            end
+        end
+        if #choices == 0 then Notify("No living Innocent players found", 2.5, C.redHi)
+        else teleportToPlayer(choices[math.random(1, #choices)]) end
+    end, C.red)
+end
+
+do
+    PlayerTab:Section("Movement")
+    PlayerTab:Toggle("Walk Speed", false, function(v)
+        Move.ws = v
+        if not v then local h = myHum(); if h then h.WalkSpeed = 16 end end
+    end)
+    PlayerTab:Slider("Walk Speed Value", 16, 200, 32, 1, function(v) Move.wsv = v end)
+    PlayerTab:Toggle("Jump Power", false, function(v)
+        Move.jp = v
+        if not v then local h = myHum(); if h then h.JumpPower = 50 end end
+    end)
+    PlayerTab:Slider("Jump Power Value", 50, 300, 70, 1, function(v) Move.jpv = v end)
+    PlayerTab:Toggle("Infinite Jump", false, function(v) Move.inf = v end)
+    PlayerTab:Toggle("Noclip", false, function(v) Move.noclip = v end)
+    PlayerTab:Section("Flight")
+    PlayerTab:Toggle("Fly", false, function(v) Move.fly = v end)
+    PlayerTab:Slider("Fly Speed", 20, 200, 60, 1, function(v) Move.flyv = v end)
+    PlayerTab:Section("Utility")
+    PlayerTab:Toggle("Anti AFK", true, function(v) Move.afk = v end)
+    Move.afk = true
+    PlayerTab:Toggle("AntiFling", false, function(v) Move.antiFling = v end)
+    PlayerTab:Toggle("Anti Void", false, function(v)
+        Move.antiVoid = v
+        local root = myHRP()
+        if v and root then Move.lastSafeCFrame = root.CFrame end
+    end)
+
+    bind(RunService.Heartbeat, function()
+        local hum = myHum()
+        local root = myHRP()
+        if not hum then return end
+        if Move.ws then hum.WalkSpeed = Move.wsv end
+        if Move.jp then hum.UseJumpPower = true; hum.JumpPower = Move.jpv end
+        if root then
+            if Move.antiFling then
+                local velocity = root.AssemblyLinearVelocity
+                if velocity.Magnitude > 120 then
+                    root.AssemblyLinearVelocity = velocity.Unit * 80
+                end
+            end
+            if Move.antiVoid then
+                if root.Position.Y > -45 then
+                    Move.lastSafeCFrame = root.CFrame
+                elseif Move.lastSafeCFrame then
+                    root.AssemblyLinearVelocity = Vector3.zero
+                    root.CFrame = Move.lastSafeCFrame + Vector3.new(0, 5, 0)
+                end
+            end
+        end
+    end)
+    bind(UIS.JumpRequest, function()
+        if Move.inf then local h = myHum(); if h then h:ChangeState(Enum.HumanoidStateType.Jumping) end end
+    end)
+    bind(RunService.Stepped, function()
+        if (Move.noclip or Farm.on) and LP.Character then
+            for _, p in ipairs(LP.Character:GetDescendants()) do
+                if p:IsA("BasePart") and p.CanCollide then p.CanCollide = false end
+            end
+        end
+    end)
+    bind(LP.Idled, function()
+        if not Move.afk then return end
+        pcall(function()
+            local vu = game:GetService("VirtualUser")
+            vu:CaptureController(); vu:ClickButton2(Vector2.new())
+        end)
+    end)
+
+    -- fly
+    local bv, bg
+    local function stopFly()
+        if bv then bv:Destroy(); bv = nil end
+        if bg then bg:Destroy(); bg = nil end
+        local h = myHum(); if h then h.PlatformStand = false end
+    end
+    bind(RunService.Heartbeat, function()
+        local hrp, hum = myHRP(), myHum()
+        if not (Move.fly and hrp and hum) then
+            if bv or bg then stopFly() end
+            return
+        end
+        if not bv then
+            bv = New("BodyVelocity", { Name = "ViskiFly", MaxForce = Vector3.new(1e9, 1e9, 1e9), Velocity = Vector3.zero, Parent = hrp })
+            bg = New("BodyGyro", { Name = "ViskiGyro", MaxTorque = Vector3.new(1e9, 1e9, 1e9), P = 9e4, Parent = hrp })
+        end
+        hum.PlatformStand = true
+        local v = hum.MoveDirection * Move.flyv
+        local up = 0
+        if UIS:IsKeyDown(Enum.KeyCode.Space) or hum.Jump then up = Move.flyv end
+        if UIS:IsKeyDown(Enum.KeyCode.LeftShift) then up = -Move.flyv end
+        bv.Velocity = v + Vector3.new(0, up, 0)
+        bg.CFrame = Cam().CFrame
+    end)
+    onUnload(stopFly)
+
+    -- RAW Speed Glitch: apply the configured horizontal impulse while airborne.
+    local SpeedGlitch = { enabled = S.speedGlitch == true, power = math.clamp(tonumber(S.speedGlitchPower) or 150, 40, 260) }
+    PlayerTab:Section("RAW Movement Extras")
+    PlayerTab:Toggle("Speed Glitch", SpeedGlitch.enabled, function(v)
+        SpeedGlitch.enabled = v; S.speedGlitch = v; Save()
+    end)
+    PlayerTab:Slider("Speed Glitch Power", 40, 260, SpeedGlitch.power, 5, function(v)
+        SpeedGlitch.power = v; S.speedGlitchPower = v; Save()
+    end)
+    bind(RunService.Heartbeat, function()
+        if not SpeedGlitch.enabled then return end
+        local hum, root = myHum(), myHRP()
+        if not (hum and root and hum.Health > 0) then return end
+        local state = hum:GetState()
+        if (state == Enum.HumanoidStateType.Jumping or state == Enum.HumanoidStateType.Freefall)
+            and hum.MoveDirection.Magnitude > 0.05 then
+            local d = hum.MoveDirection.Unit
+            root.AssemblyLinearVelocity = Vector3.new(d.X * SpeedGlitch.power, root.AssemblyLinearVelocity.Y, d.Z * SpeedGlitch.power)
+        end
+    end)
+
+    -- WallHop: jump while moving into a nearby collidable wall to kick away from it.
+    Move.wallHop = false
+    local wallHopDebounce = 0
+    PlayerTab:Toggle("WallHop", false, function(v) Move.wallHop = v end)
+    bind(UIS.JumpRequest, function()
+        if not Move.wallHop or os.clock() - wallHopDebounce < 0.22 then return end
+        local root, hum = myHRP(), myHum()
+        if not (root and hum and hum.Health > 0) then return end
+        local direction = hum.MoveDirection
+        if direction.Magnitude < 0.1 then return end
+        local params = RaycastParams.new()
+        params.FilterType = Enum.RaycastFilterType.Exclude
+        params.FilterDescendantsInstances = { LP.Character }
+        local hit = Workspace:Raycast(root.Position, direction.Unit * 3.5, params)
+        if hit and hit.Instance and hit.Instance.CanCollide then
+            wallHopDebounce = os.clock()
+            local normal = hit.Normal
+            root.AssemblyLinearVelocity = Vector3.new(normal.X * 62 + direction.X * 24, 58, normal.Z * 62 + direction.Z * 24)
+        end
+    end)
+
+    -- Improved Pm-WallHop adaptation: checks two forward offsets to detect wall corners.
+    local pmWall = { enabled = false, distance = 3, power = 50, last = 0 }
+    PlayerTab:Toggle("Pm-WallHop (improved)", false, function(v) pmWall.enabled = v end)
+    PlayerTab:Slider("Pm-WallHop Detection Distance", 1, 6, 3, 1, function(v) pmWall.distance = v end)
+    PlayerTab:Slider("Pm-WallHop Power", 20, 100, 50, 5, function(v) pmWall.power = v end)
+    bind(UIS.JumpRequest, function()
+        if not pmWall.enabled or os.clock() - pmWall.last < 0.25 then return end
+        local root, hum = myHRP(), myHum()
+        if not (root and hum and hum.Health > 0) then return end
+        local move = hum.MoveDirection
+        if move.Magnitude < 0.1 then move = root.CFrame.LookVector end
+        local params = RaycastParams.new(); params.FilterType = Enum.RaycastFilterType.Exclude; params.FilterDescendantsInstances = { LP.Character }
+        local right = root.CFrame.RightVector
+        local hitA = Workspace:Raycast(root.Position + right * 0.8, move.Unit * pmWall.distance, params)
+        local hitB = Workspace:Raycast(root.Position - right * 0.8, move.Unit * pmWall.distance, params)
+        local hit = hitA or hitB
+        if hit and hit.Instance and hit.Instance.CanCollide then
+            pmWall.last = os.clock()
+            local n = hit.Normal
+            root.AssemblyLinearVelocity = Vector3.new(n.X * pmWall.power + move.X * 20, pmWall.power * 1.25, n.Z * pmWall.power + move.Z * 20)
+        end
+    end)
+end
+
+----------------------------------------------------------------------
+-- TAB: AUTO FARM
+----------------------------------------------------------------------
+local FarmTab = NewTab("Auto Farm", "💰")
+do
+    -- Auto Farm engine ported from raw.txt (Shitaro port: Basic/Down, murder check, auto reset, auto kill)
+    local players, lp, run, rs = Players, LP, RunService, ReplicatedStorage
+    local cs = game:GetService("CollectionService")
+    local getgenv = getgenv or function() return _G end
+    local function NoirGenv() return getgenv() end
+    local NoirPersistence = {
+        GetValue = function(_, _, d) return S.farmTpMode or d end,
+        SetValue = function(_, _, v) S.farmTpMode = v; Save() end,
+    }
+    local roleCache = Roles.cache
+    local murderer, sheriff
+    task.spawn(function()
+        while Viski.alive do
+            pcall(function() murderer = Roles.Find("murderer"); sheriff = Roles.Find("sheriff") or Roles.Find("hero") end)
+            task.wait(0.5)
+        end
+    end)
+    -- the engine calls this every ~0.12s while stuck behind the murderer on a full bag
+    local farmSilentSaved
+    local function fireGunAt(target)
+        local g = LP.Character and LP.Character:FindFirstChild("Gun")
+        if not g then return end
+        local s = Viski.Silent
+        if s then
+            if not farmSilentSaved then farmSilentSaved = { gun = s.gun } end
+            s.gun, s.force = true, true
+            task.delay(0.4, function()
+                if farmSilentSaved then s.gun, s.force = farmSilentSaved.gun, false; farmSilentSaved = nil end
+            end)
+        end
+        pcall(function() g:Activate() end)
+    end
+    pcall(function()
+        NoirGenv().__NoirKnifeUtilityRuntime = { KillSheriff = function() if Viski.KillSheriff then Viski.KillSheriff() end end }
+    end)
+
+    -- ---------- grab gun (paste) ----------
+    local autograb_on = false
+
+    local grab_rs = rs
+    local grab_round_mod = nil
+    local function grab_has_role()
+        if not grab_round_mod then
+            local ok, m = pcall(function()
+                return require(grab_rs:WaitForChild("Modules"):WaitForChild("CurrentRoundClient"))
+            end)
+            if ok and type(m) == "table" then grab_round_mod = m end
+        end
+        local d = grab_round_mod and grab_round_mod.PlayerData
+        if type(d) ~= "table" then return false end
+        local me = d[lp.Name]
+        return me ~= nil and me.Role ~= nil and not me.Dead
+    end
+
+    local function has_knife()
+        local char = lp.Character
+        if char and char:FindFirstChild("Knife") then return true end
+        local backpack = lp:FindFirstChildOfClass("Backpack")
+        if backpack and backpack:FindFirstChild("Knife") then return true end
+        return false
+    end
+
+    local function grab_gun(obj)
+        if not autograb_on or has_knife() then return end
+        if not grab_has_role() then return end
+        local char = lp.Character
+        local root = char and char:FindFirstChild("HumanoidRootPart")
+        if not root then return end
+        pcall(function() obj.CFrame = root.CFrame end)
+        local prompt = obj:FindFirstChildOfClass("ProximityPrompt")
+        if prompt then
+            pcall(function() fireproximityprompt(prompt) end)
+        end
+    end
+
+    local function scan_guns()
+        for _, obj in pairs(workspace:GetDescendants()) do
+            if obj.Name == "GunDrop" and obj:IsA("BasePart") then
+                grab_gun(obj)
+            end
+        end
+    end
+
+    local grab_desc_conn = nil
+
+    local function grab_desc_added(obj)
+        if obj.Name == "GunDrop" and obj:IsA("BasePart") then
+            task.wait(0.1)
+            grab_gun(obj)
+        end
+    end
+
+    local function grab_desc_stop()
+        if grab_desc_conn then
+            pcall(function() grab_desc_conn:Disconnect() end)
+            grab_desc_conn = nil
+        end
+    end
+
+    -- ---------- farm engine (paste) ----------
+    local autofarm_on = false
+    local autoreset_on = false
+    local autokill_on = false
+    local autokillsheriff_on = false
+    local tpAfterFarm_mode = NoirPersistence.GetValue("dropdowns", "autofarm::tp_mode", "None")
+    if type(tpAfterFarm_mode) ~= "string" then tpAfterFarm_mode = "None" end
+    local shootFull_on = false
+    local flingSheriffFull_on = false
+    local coins_done = false
+    local saw_coins = false
+    local farm_target = nil
+    local nc_cache = {}
+    local FARM_SPEED = 23
+    local round_mod = nil
+    local collected_ids = {}
+    local collected_count = 0
+
+    local farm_mode = "Basic"
+    local avoid_murder = false
+    local was_down = false
+    local down_ref_y = nil
+    local last_touch = 0
+    local DOWN_DEPTH = 14
+    local DOWN_RISE_XZ = 4
+    local AVOID_DIST = 40
+    local RISE_SAFE_DIST = 20
+
+    getgenv().AUTOFARM_HOLD = false
+
+    local function farm_hrp()
+        local c = lp.Character
+        return c and c:FindFirstChild("HumanoidRootPart")
+    end
+
+    -- ===== knife kills for autofarm (SNPWARE style: equip the knife themselves) =====
+    local function farm_knife_tool()
+        local function find(parent)
+            if not parent then return nil end
+            local named = parent:FindFirstChild("Knife")
+            if named and named:IsA("Tool") then return named end
+            for _, child in ipairs(parent:GetChildren()) do
+                if child:IsA("Tool") and (child:FindFirstChild("KnifeStabbed", true) or child:FindFirstChild("HandleTouched", true)) then
+                    return child
+                end
+            end
+            return nil
+        end
+        local character = lp.Character
+        local equipped = find(character)
+        if equipped then return equipped end
+        local backpack = lp:FindFirstChildOfClass("Backpack")
+        local source = find(backpack)
+        if not source and backpack and backpack:FindFirstChild("Toys") then source = find(backpack.Toys) end
+        if source then
+            local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+            if humanoid then pcall(function() humanoid:EquipTool(source) end) end
+            return find(character) or source
+        end
+        return nil
+    end
+
+    local function farm_stab(knife, hrp)
+        if not knife or not hrp then return false end
+        local events = knife:FindFirstChild("Events")
+        local stabbed = (events and events:FindFirstChild("KnifeStabbed")) or knife:FindFirstChild("KnifeStabbed", true)
+        local touched = (events and events:FindFirstChild("HandleTouched")) or knife:FindFirstChild("HandleTouched", true)
+        local handle = knife:FindFirstChild("Handle", true)
+        if handle and type(firetouchinterest) == "function" then
+            pcall(firetouchinterest, hrp, handle, 0)
+            pcall(firetouchinterest, hrp, handle, 1)
+        end
+        if touched and touched:IsA("RemoteEvent") then pcall(touched.FireServer, touched, hrp) end
+        if stabbed and stabbed:IsA("RemoteEvent") then pcall(stabbed.FireServer, stabbed) end
+        return true
+    end
+
+    local function farm_kill_everyone()
+        local knife = farm_knife_tool()
+        if not knife then return 0 end
+        local count = 0
+        for _, plr in ipairs(players:GetPlayers()) do
+            if plr ~= lp then
+                local character = plr.Character
+                local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+                local hrp = character and character:FindFirstChild("HumanoidRootPart")
+                if hrp and humanoid and humanoid.Health > 0 then
+                    farm_stab(knife, hrp)
+                    count += 1
+                end
+            end
+        end
+        return count
+    end
+
+    local function farm_kill_sheriff()
+        local knife = farm_knife_tool()
+        if not knife then return false end
+        for _, plr in ipairs(players:GetPlayers()) do
+            if plr ~= lp then
+                local character = plr.Character
+                local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+                local hrp = character and character:FindFirstChild("HumanoidRootPart")
+                local backpack = plr:FindFirstChildOfClass("Backpack")
+                local gun = (character and character:FindFirstChild("Gun")) or (backpack and backpack:FindFirstChild("Gun"))
+                if hrp and humanoid and humanoid.Health > 0 and gun then
+                    farm_stab(knife, hrp)
+                    return true
+                end
+            end
+        end
+        return false
+    end
+
+    local function farm_equip_gun()
+        local character = lp.Character
+        local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+        if not humanoid then return nil end
+        local gun = character and character:FindFirstChild("Gun")
+        if gun then return gun end
+        local backpack = lp:FindFirstChildOfClass("Backpack")
+        gun = backpack and backpack:FindFirstChild("Gun")
+        if gun then pcall(function() humanoid:EquipTool(gun) end) end
+        return gun
+    end
+
+    local function farm_tp_after()
+        local keyword
+        if tpAfterFarm_mode == "Map" then keyword = "spawn" end
+        if tpAfterFarm_mode == "Lobby" then keyword = "lobby" end
+        if tpAfterFarm_mode == "Secret" then keyword = "secret" end
+        if not keyword then return false end
+        local hrp = farm_hrp()
+        if not hrp then return false end
+        for _, obj in ipairs(workspace:GetDescendants()) do
+            if (obj:IsA("BasePart") or obj:IsA("Model")) and string.find(string.lower(obj.Name), keyword, 1, true) then
+                local part = obj:IsA("BasePart") and obj or obj:FindFirstChildWhichIsA("BasePart")
+                if part then
+                    pcall(function() hrp.CFrame = CFrame.new(part.Position + Vector3.new(0, 3, 0)) end)
+                    return true
+                end
+            end
+        end
+        return false
+    end
+
+
+    local function get_round_data()
+        if not round_mod then
+            local ok, m = pcall(function()
+                return require(rs:WaitForChild("Modules"):WaitForChild("CurrentRoundClient"))
+            end)
+            if ok and type(m) == "table" then round_mod = m end
+        end
+        return round_mod and round_mod.PlayerData
+    end
+
+    local function can_farm()
+        local char = lp.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if not hum or hum.Health <= 0 then return false end
+        local d = get_round_data()
+        if type(d) == "table" then
+            local me = d[lp.Name]
+            if not me or not me.Role or me.Dead then return false end
+        end
+        return true
+    end
+
+    local function coin_bags_full()
+        local pg = lp:FindFirstChild("PlayerGui")
+        local main = pg and pg:FindFirstChild("MainGUI")
+        local gg = main and main:FindFirstChild("Game")
+        local bags = gg and gg:FindFirstChild("CoinBags")
+        local container = bags and bags:FindFirstChild("Container")
+        if not container then return false end
+        local any = false
+        for _, v in ipairs(container:GetChildren()) do
+            if v:IsA("Frame") and v.Visible then
+                any = true
+                local full = v:FindFirstChild("Full")
+                if not (full and full.Visible) then
+                    return false
+                end
+            end
+        end
+        return any
+    end
+
+    local function update_hold()
+        getgenv().AUTOFARM_HOLD = autofarm_on and autokill_on and not coins_done
+    end
+
+    local function reset_farm_progress()
+        collected_ids = {}
+        collected_count = 0
+        coins_done = false
+        saw_coins = false
+        farm_target = nil
+        update_hold()
+    end
+
+    task.spawn(function()
+        local ok, remote = pcall(function()
+            return rs:WaitForChild("Remotes"):WaitForChild("Gameplay"):WaitForChild("CoinsStarted", 15)
+        end)
+        if ok and remote then
+            remote.OnClientEvent:Connect(reset_farm_progress)
+        end
+    end)
+
+    lp.CharacterAdded:Connect(function()
+        reset_farm_progress()
+    end)
+
+    local function coin_available(v)
+        return v and v.Parent and v:IsA("BasePart") and not v:GetAttribute("Collected") and not v:GetAttribute("Delete")
+    end
+
+    local function nearest_coin(pos, list)
+        local best, bd = nil, math.huge
+        for _, v in ipairs(list) do
+            local d = (v.Position - pos).Magnitude
+            if d < bd then bd = d best = v end
+        end
+        return best
+    end
+
+    local function set_farm_noclip(on)
+        local char = lp.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if on then
+            if not char then return end
+            if hum then pcall(function() hum.PlatformStand = true end) end
+            for _, p in ipairs(char:GetDescendants()) do
+                if p:IsA("BasePart") and p.CanCollide then
+                    if nc_cache[p] == nil then nc_cache[p] = p.CanCollide end
+                    p.CanCollide = false
+                end
+            end
+        else
+            if hum then pcall(function() hum.PlatformStand = false end) end
+            for p, v in pairs(nc_cache) do
+                if p and p.Parent then pcall(function() p.CanCollide = v end) end
+            end
+            nc_cache = {}
+        end
+    end
+
+    local up_params = RaycastParams.new()
+    up_params.FilterType = Enum.RaycastFilterType.Exclude
+    up_params.IgnoreWater = true
+
+    local function return_to_surface()
+        local hrp = farm_hrp()
+        if not hrp then return end
+        local origin = hrp.Position
+        up_params.FilterDescendantsInstances = { lp.Character }
+        local res = workspace:Raycast(origin, Vector3.new(0, 400, 0), up_params)
+        local y = res and (res.Position.Y + 5) or (down_ref_y and down_ref_y + 5 or nil)
+        if not y then return end
+        pcall(function()
+            hrp.CFrame = CFrame.new(origin.X, y, origin.Z)
+            hrp.AssemblyLinearVelocity = Vector3.zero
+            hrp.AssemblyAngularVelocity = Vector3.zero
+        end)
+    end
+
+    local function farm_release()
+        if was_down then
+            was_down = false
+            return_to_surface()
+        end
+        set_farm_noclip(false)
+    end
+
+    local murder_hrp_cache, murder_hrp_t = nil, 0
+    local function murderer_hrp()
+        local now = os.clock()
+        if now - murder_hrp_t < 0.25 then return murder_hrp_cache end
+        murder_hrp_t = now
+        murder_hrp_cache = nil
+        local d = get_round_data()
+        if type(d) == "table" then
+            local me = d[lp.Name]
+            if me and me.Role == "Murderer" then return nil end
+            for name, info in pairs(d) do
+                if type(info) == "table" and info.Role == "Murderer" and not info.Dead and name ~= lp.Name then
+                    local pl = players:FindFirstChild(name)
+                    local char = pl and pl.Character
+                    local h = char and char:FindFirstChild("HumanoidRootPart")
+                    local hum = char and char:FindFirstChildOfClass("Humanoid")
+                    if h and (not hum or hum.Health > 0) then murder_hrp_cache = h end
+                    break
+                end
+            end
+        end
+        return murder_hrp_cache
+    end
+
+    local function flat_dist(a, b)
+        return Vector3.new(a.X - b.X, 0, a.Z - b.Z).Magnitude
+    end
+
+    local function pick_coin(pos, list, mpos)
+        if not (avoid_murder and mpos) then
+            return nearest_coin(pos, list)
+        end
+        local safe, sd = nil, math.huge
+        local far, fd = nil, -1
+        for _, v in ipairs(list) do
+            local md = flat_dist(v.Position, mpos)
+            if md > fd then fd = md far = v end
+            if md >= AVOID_DIST then
+                local d = (v.Position - pos).Magnitude
+                if d < sd then sd = d safe = v end
+            end
+        end
+        if safe then return safe end
+        if far and fd >= AVOID_DIST * 0.6 then return far end
+        return nil
+    end
+
+    local function coin_ok_now(v, mpos)
+        if not coin_available(v) then return false end
+        if avoid_murder and mpos and flat_dist(v.Position, mpos) < AVOID_DIST * 0.6 then return false end
+        return true
+    end
+
+    local function avoid_steer(cur, dest, mpos)
+        if not (avoid_murder and mpos) then return dest end
+        local dm = flat_dist(cur, mpos)
+        if dm >= AVOID_DIST then return dest end
+        local away = Vector3.new(cur.X - mpos.X, 0, cur.Z - mpos.Z)
+        if away.Magnitude < 0.1 then away = Vector3.new(1, 0, 0) end
+        away = away.Unit
+        local want = Vector3.new(dest.X - cur.X, 0, dest.Z - cur.Z)
+        local mag = want.Magnitude
+        if mag < 0.1 then return dest end
+        local weight = 1 + (1 - dm / AVOID_DIST) * 2
+        local blend = (want.Unit + away * weight)
+        if blend.Magnitude < 0.1 then blend = away else blend = blend.Unit end
+        local np = cur + blend * mag
+        return Vector3.new(np.X, dest.Y, np.Z)
+    end
+
+    local function touch_targets(coin)
+        local list = {}
+        local seen = {}
+        local function add(p)
+            if p and not seen[p] and p:IsA("BasePart") and p:FindFirstChildOfClass("TouchTransmitter") then
+                seen[p] = true
+                list[#list + 1] = p
+            end
+        end
+        add(coin)
+        for _, v in ipairs(coin:GetChildren()) do add(v) end
+        local par = coin.Parent
+        if par then
+            if par:IsA("BasePart") then add(par) end
+            for _, v in ipairs(par:GetChildren()) do add(v) end
+        end
+        if #list == 0 then list[1] = coin end
+        return list
+    end
+
+    local function fire_touch(coin)
+        if type(firetouchinterest) ~= "function" then return end
+        if not coin or not coin.Parent then return end
+        local now = os.clock()
+        if now - last_touch < 0.05 then return end
+        last_touch = now
+        local hrp = farm_hrp()
+        if not hrp then return end
+        for _, p in ipairs(touch_targets(coin)) do
+            pcall(firetouchinterest, hrp, p, 0)
+            pcall(firetouchinterest, hrp, p, 1)
+        end
+    end
+
+    local function farm_move(hrp, dest, dt)
+        local dir = dest - hrp.Position
+        local dist = dir.Magnitude
+        local np = dest
+        if dist > 0.1 then
+            np = hrp.Position + dir.Unit * math.min(FARM_SPEED * dt, dist)
+        end
+        local cf = CFrame.new(np)
+        if farm_mode == "Down" then
+            cf = cf * CFrame.Angles(-math.pi * 0.5, 0, 0)
+            was_down = true
+        end
+        pcall(function()
+            hrp.CFrame = cf
+            hrp.AssemblyLinearVelocity = Vector3.zero
+            hrp.AssemblyAngularVelocity = Vector3.zero
+        end)
+    end
+
+    local farm_conn = run.Stepped:Connect(function(_, dt)
+        if not autofarm_on then return end
+        if not can_farm() then
+            farm_target = nil
+            was_down = false
+            set_farm_noclip(false)
+            return
+        end
+        local hrp = farm_hrp()
+        if not hrp then return end
+
+        local list = {}
+        for _, v in ipairs(cs:GetTagged("CoinVisual")) do
+            if v and v.Parent and v:IsA("BasePart") then
+                if v:GetAttribute("Collected") then
+                    local id = v:GetAttribute("CoinID")
+                    if id and not collected_ids[id] then
+                        collected_ids[id] = true
+                        collected_count = collected_count + 1
+                    end
+                elseif not v:GetAttribute("Delete") then
+                    list[#list + 1] = v
+                end
+            end
+        end
+
+        local function finish()
+            farm_target = nil
+            farm_release()
+            if not coins_done then
+                coins_done = true
+                update_hold()
+                if tpAfterFarm_mode ~= "None" then
+                    task.spawn(function()
+                        task.wait(0.4)
+                        pcall(farm_tp_after)
+                    end)
+                end
+                if autoreset_on then
+                    local hum = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
+                    if hum then pcall(function() hum.Health = 0 end) end
+                end
+            end
+        end
+
+        if saw_coins and coin_bags_full() then
+            finish()
+            return
+        end
+
+        if #list > 0 then
+            saw_coins = true
+            if coins_done then coins_done = false update_hold() end
+
+            local mhrp = avoid_murder and murderer_hrp() or nil
+            local mpos = mhrp and mhrp.Position or nil
+
+            if not coin_ok_now(farm_target, mpos) then
+                farm_target = pick_coin(hrp.Position, list, mpos)
+            end
+
+            if farm_target then
+                set_farm_noclip(true)
+                local cpos = farm_target.Position
+                down_ref_y = cpos.Y
+                local dest = cpos
+
+                if farm_mode == "Down" then
+                    local xz = flat_dist(hrp.Position, cpos)
+                    local safe_to_rise = (not mpos) or flat_dist(hrp.Position, mpos) > RISE_SAFE_DIST
+                    if xz <= DOWN_RISE_XZ and safe_to_rise then
+                        dest = cpos
+                        fire_touch(farm_target)
+                    else
+                        dest = Vector3.new(cpos.X, cpos.Y - DOWN_DEPTH, cpos.Z)
+                    end
+                elseif (cpos - hrp.Position).Magnitude <= 6 then
+                    fire_touch(farm_target)
+                end
+
+                dest = avoid_steer(hrp.Position, dest, mpos)
+                farm_move(hrp, dest, dt)
+            elseif mpos then
+                set_farm_noclip(true)
+                local away = Vector3.new(hrp.Position.X - mpos.X, 0, hrp.Position.Z - mpos.Z)
+                if away.Magnitude < 0.1 then away = Vector3.new(1, 0, 0) end
+                away = away.Unit
+                local y = hrp.Position.Y
+                if farm_mode == "Down" and down_ref_y then y = down_ref_y - DOWN_DEPTH end
+                farm_move(hrp, hrp.Position + away * 40 + Vector3.new(0, y - hrp.Position.Y, 0), dt)
+            end
+        else
+            farm_target = nil
+            farm_release()
+            if saw_coins and not coins_done and collected_count > 0 then
+                finish()
+            end
+        end
+    end)
+
+    -- auto kill executor: the paste's kill modules honor getgenv().AUTOFARM_HOLD
+    -- (paused while coins remain, released when bags are full). This mirrors that:
+    -- when the hold drops and coins are done, clear the round as the Murderer.
+    task.spawn(function()
+        while Viski.alive do
+            task.wait(0.25)
+            if not (autofarm_on and (autokill_on or autokillsheriff_on)) then continue end
+            if getgenv().AUTOFARM_HOLD then continue end
+            if not coins_done then continue end
+            local my_root = farm_hrp()
+            if not my_root then continue end
+            local knife = autokill_on and farm_knife_tool() or nil
+            if autokill_on and knife then
+                -- kill everyone in the full bag: knife out, stab every player (no teleport)
+                for _, plr in ipairs(players:GetPlayers()) do
+                    if plr ~= lp then
+                        local tc = plr.Character
+                        local hum = tc and tc:FindFirstChildOfClass("Humanoid")
+                        local part = tc and (tc:FindFirstChild("HumanoidRootPart") or tc:FindFirstChild("Head"))
+                        if hum and hum.Health > 0 and part then
+                            farm_stab(knife, part)
+                        end
+                    end
+                end
+            end
+            if autokillsheriff_on then
+                -- reuse the Knife Silent Aim killer (it equips the knife and stabs the sheriff)
+                pcall(function()
+                    local runtime = NoirGenv().__NoirKnifeUtilityRuntime
+                    if type(runtime) == "table" and type(runtime.KillSheriff) == "function" then
+                        runtime:KillSheriff()
+                    end
+                end)
+            end
+        end
+    end)
+
+    -- Autofarm: shoot murder on full bag + auto fling sheriff when innocent for gun
+    -- Expose flags for external access
+    pcall(function() NoirGenv().__ShootFull = shootFull_on; NoirGenv().__FlingSheriffFull = flingSheriffFull_on end)
+    -- Fling helper for autofarm — uses proper Noir fling from Part2 (no stretch)
+    local function autofarmFlingTarget(targetPlr)
+        if not targetPlr or not targetPlr.Parent then return false end
+        local ok = false
+        pcall(function()
+            if NoirGenv().__NoirFling and typeof(NoirGenv().__NoirFling)=="function" then
+                local res = NoirGenv().__NoirFling(targetPlr)
+                ok = res ~= false
+            elseif getgenv().__NoirFling and typeof(getgenv().__NoirFling)=="function" then
+                local res = getgenv().__NoirFling(targetPlr)
+                ok = res ~= false
+            end
+        end)
+        return ok
+    end
+
+    -- ===== "bang"-режим: цепляемся мардеру за спину и едем вместе с ним =====
+    -- Раньше тут был цикл «телепорт к цели -> выстрел -> телепорт назад»: персонажа
+    -- мотало туда-сюда и он падал. Теперь один раз запоминаем точку, откуда
+    -- телепортировало, прилипаем сзади и держимся, а возвращаемся только когда
+    -- цель потеряна (мертва / раунд кончился / тоггл выключен).
+    task.spawn(function()
+        local attached, originCF = false, nil
+        local lastSeen, lastShot, lastEquip = 0, 0, 0
+        while Viski.alive do
+            task.wait(0.03)   -- ~33 Гц: прилипание без дёрганья
+            local active = shootFull_on and autofarm_on and coins_done and not getgenv().AUTOFARM_HOLD
+            if active then
+                local hasGun = false
+                pcall(function()
+                    local ch = lp.Character
+                    local bp = lp:FindFirstChildOfClass("Backpack")
+                    hasGun = (ch and ch:FindFirstChild("Gun") ~= nil) or (bp and bp:FindFirstChild("Gun") ~= nil)
+                end)
+                active = hasGun
+            end
+            local target = nil
+            if active then
+                target = murderer
+                if not target and type(findByKnife) == "function" then
+                    local okFind, found = pcall(findByKnife)
+                    if okFind then target = found end
+                end
+                if not target and roleCache then
+                    pcall(function()
+                        for uid, role in pairs(roleCache) do
+                            if role == "murderer" then
+                                local pl = players:FindFirstChild(tostring(uid)) or players:GetPlayerByUserId(tonumber(uid) or 0)
+                                if pl then target = pl break end
+                            end
+                        end
+                    end)
+                end
+            end
+            local my_root = farm_hrp()
+            local my_hum = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
+            local target_root, target_hum
+            if target and target.Parent and target.Character then
+                target_root = target.Character:FindFirstChild("HumanoidRootPart")
+                target_hum = target.Character:FindFirstChildOfClass("Humanoid")
+            end
+            local stuck = active and my_root and my_hum and my_hum.Health > 0
+                and target_root and target_hum and target_hum.Health > 0
+
+            if stuck then
+                lastSeen = os.clock()
+                if not attached then
+                    attached = true
+                    originCF = my_root.CFrame   -- точка, откуда телепортировало
+                    lastShot = 0
+                    lastEquip = 0
+                end
+                -- держимся в системе координат цели: +Z = за спиной, +Y = повыше
+                pcall(function()
+                    my_root.CFrame = target_root.CFrame * CFrame.new(0, 1.6, 3.6)
+                    my_root.AssemblyLinearVelocity = Vector3.zero
+                    my_root.AssemblyAngularVelocity = Vector3.zero
+                end)
+                local now = os.clock()
+                if now - lastEquip > 0.8 then
+                    lastEquip = now
+                    pcall(farm_equip_gun)
+                end
+                if now - lastShot > 0.12 then
+                    lastShot = now
+                    pcall(function() if fireGunAt then fireGunAt(target, true) end end)
+                end
+            elseif attached and (not active or os.clock() - lastSeen > 0.7) then
+                attached = false
+                -- один раз, в самом конце: назад на точку, откуда телепортировало
+                if originCF and my_root and my_root.Parent then
+                    pcall(function()
+                        local rotation = originCF - originCF.Position
+                        local landing = originCF
+                        local down = RaycastParams.new()
+                        down.FilterType = Enum.RaycastFilterType.Exclude
+                        down.FilterDescendantsInstances = { lp.Character }
+                        down.IgnoreWater = true
+                        local hit = workspace:Raycast(originCF.Position + Vector3.new(0, 5, 0), Vector3.new(0, -80, 0), down)
+                        if hit then landing = CFrame.new(hit.Position + Vector3.new(0, 3.4, 0)) * rotation end
+                        my_root.CFrame = landing
+                        my_root.AssemblyLinearVelocity = Vector3.zero
+                        my_root.AssemblyAngularVelocity = Vector3.zero
+                    end)
+                end
+                pcall(function() set_farm_noclip(false) end)
+                originCF = nil
+            end
+        end
+    end)
+
+    task.spawn(function()
+        while Viski.alive do
+            task.wait(0.9)
+            if not (flingSheriffFull_on and autofarm_on and coins_done) then continue end
+            if getgenv().AUTOFARM_HOLD then continue end
+            local d = get_round_data and get_round_data() or nil
+            local me = type(d)=="table" and d[lp.Name] or nil
+            local isInnocent = false
+            if me and me.Role then
+                local r = string.lower(tostring(me.Role))
+                isInnocent = r:find("innocent")~=nil and not r:find("murder") and not r:find("sheriff") and not r:find("hero")
+            else
+                -- fallback via roleCache
+                pcall(function() isInnocent = (roleCache[lp.UserId]=="innocent") end)
+            end
+            if not isInnocent then continue end
+            -- we are innocent, find sheriff with gun
+            local sh = sheriff or findByGun and findByGun() or nil
+            if not sh then
+                pcall(function()
+                    if roleCache then
+                        for uid, role in pairs(roleCache) do
+                            if role=="sheriff" then
+                                local pl = players:GetPlayerByUserId(tonumber(uid) or 0) or players:FindFirstChild(tostring(uid))
+                                if pl then sh=pl end
+                            end
+                        end
+                    end
+                end)
+            end
+            if not sh or sh==lp then continue end
+            local tChar = sh.Character
+            local hasGun = false
+            pcall(function() hasGun = tChar and tChar:FindFirstChild("Gun") ~= nil end)
+            if not hasGun then
+                pcall(function() hasGun = sh:FindFirstChild("Backpack") and sh.Backpack:FindFirstChild("Gun") ~= nil end)
+            end
+            if not hasGun then continue end
+            local myGun = false
+            pcall(function() myGun = lp.Character and lp.Character:FindFirstChild("Gun") ~= nil end)
+            if myGun then continue end -- already have gun
+            -- fling sheriff
+            pcall(function() autofarmFlingTarget(sh) end)
+            task.wait(3.5)
+        end
+    end)
+
+
+    -- ---------- UI ----------
+    FarmTab:Section("Auto Farm")
+    FarmTab:Toggle("Grab Gun", false, function(v)
+        autograb_on = v
+        if v then
+            if not grab_desc_conn then grab_desc_conn = workspace.DescendantAdded:Connect(grab_desc_added) end
+            task.spawn(scan_guns)
+        else
+            grab_desc_stop()
+        end
+    end)
+    Viski.PToggle(FarmTab, "Auto Farm", false, function(v)
+        autofarm_on = v
+        reset_farm_progress()
+        if not v then farm_release() end
+    end)
+    FarmTab:Selector("Farm Type", { "Basic", "Down" }, "Basic", function(v)
+        farm_mode = v
+        farm_target = nil
+        if farm_mode == "Basic" and was_down then
+            was_down = false
+            return_to_surface()
+        end
+    end)
+    FarmTab:Toggle("Murder Check", false, function(v) avoid_murder = v; farm_target = nil end)
+    FarmTab:Toggle("Auto Reset", false, function(v) autoreset_on = v end)
+    FarmTab:Toggle("Auto Kill Everyone On Full Bag", false, function(v) autokill_on = v; update_hold() end)
+    FarmTab:Toggle("Auto Kill Sheriff", false, function(v) autokillsheriff_on = v end)
+    FarmTab:Selector("TP After Farm", { "None", "Map", "Lobby", "Secret" }, tpAfterFarm_mode, function(v)
+        tpAfterFarm_mode = v
+        NoirPersistence.SetValue(nil, nil, v)
+    end)
+    FarmTab:Slider("Farm Speed", 5, 60, FARM_SPEED, 1, function(v) FARM_SPEED = v end)
+    FarmTab:Toggle("Shoot Murder On Full Bag", false, function(v)
+        shootFull_on = v
+        pcall(function() NoirGenv().__ShootFull = v end)
+    end)
+    FarmTab:Toggle("Auto Fling Sheriff On Full Bag", false, function(v)
+        flingSheriffFull_on = v
+        pcall(function() NoirGenv().__FlingSheriffFull = v end)
+    end)
+    onUnload(function()
+        autofarm_on, autograb_on, autokill_on, autokillsheriff_on, shootFull_on, flingSheriffFull_on = false, false, false, false, false, false
+        pcall(function() getgenv().AUTOFARM_HOLD = false end)
+        pcall(function() grab_desc_stop() end)
+        pcall(function() farm_conn:Disconnect() end)
+        pcall(farm_release)
+    end)
+end
+
+----------------------------------------------------------------------
+-- TAB: GRAB GUN
+----------------------------------------------------------------------
+local GunTab = NewTab("Sheriff", "⚔️")
+local Gun = { auto = false, autoGG = false, notifyDrop = false, notifyPickup = false, lastDrop = nil, wasHolding = false }
+do
+    local function findDrop()
+        local d = Workspace:FindFirstChild("GunDrop", true)
+        if d and d:IsA("BasePart") then return d end
+        for _, o in ipairs(Workspace:GetDescendants()) do
+            if o.Name == "GunDrop" and o:IsA("BasePart") then return o end
+        end
+    end
+    function Gun.Grab(silent)
+    local hrp, hum = myHRP(), myHum()
+    if not (hrp and hum and hum.Health > 0) then return false end
+    if playerHasTool(LP, "Gun") then if not silent then Notify("You already have the gun", 2) end return false end
+    local drop = findDrop()
+    if not drop then if not silent then Notify("No gun on the ground right now", 2, C.redHi) end return false end
+    local back = hrp.CFrame
+    local grabbed = false
+    for _ = 1, 3 do
+        if playerHasTool(LP, "Gun") then grabbed = true; break end
+        drop = findDrop()
+        if not drop then break end
+        hrp.CFrame = drop.CFrame
+        pcall(function()
+            if type(firetouchinterest) == "function" then
+                firetouchinterest(hrp, drop, 1)
+                firetouchinterest(hrp, drop, 0)
+            end
+        end)
+        RunService.Stepped:Wait()
+        if playerHasTool(LP, "Gun") then grabbed = true; break end
+        pcall(function()
+            local pr = drop:FindFirstChildOfClass("ProximityPrompt")
+            if pr and type(fireproximityprompt) == "function" then fireproximityprompt(pr) end
+        end)
+        RunService.Stepped:Wait()
+    end
+    if hrp.Parent then hrp.CFrame = back end
+    if grabbed then
+        Notify("Grabbed the gun!", 2, C.green)
+    elseif not silent then
+        Notify("Could not grab the gun", 2, C.redHi)
+    end
+    return grabbed
+end
+
+    GunTab:Section("Grab Gun")
+    GunTab:Button("Grab Gun", function() Gun.Grab(false) end, C.red)
+    GunTab:Toggle("Auto Grab Gun", false, function(v) Gun.auto = v end)
+    GunTab:Toggle("Auto GG (pickup when unarmed)", false, function(v) Gun.autoGG = v end)
+    GunTab:Toggle("Auto Notify Dropped Gun", false, function(v)
+        Gun.notifyDrop = v
+        Gun.lastDrop = nil
+    end)
+    GunTab:Toggle("Gun Pickup Notify", false, function(v)
+        Gun.notifyPickup = v
+        Gun.wasHolding = playerHasTool(LP, "Gun")
+    end)
+    GunTab:Section("On-Screen Button")
+    -- round draggable button (great for mobile)
+    local gb = New("TextButton", { Parent = Gui, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, -70, 0.7, 0),
+        Size = UDim2.fromOffset(S.gunBtnSize, S.gunBtnSize), BackgroundColor3 = C.red, Text = "", AutoButtonColor = false,
+        Visible = false, ZIndex = 110 })
+    New("UICorner", { Parent = gb, CornerRadius = UDim.new(1, 0) }); Stroke(gb, C.gold, 2.2, 0.1)
+    local gbl = New("TextLabel", { Parent = gb, Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "🔫", TextScaled = true,
+        Font = Enum.Font.GothamBlack, ZIndex = 111 })
+    do
+        local img = Viski.Icon(gb, "crosshair", 34)
+        if img then img.Size = UDim2.fromScale(0.55, 0.55); gbl.Visible = false end
+    end
+    New("UIPadding", { Parent = gbl, PaddingTop = UDim.new(0.22, 0), PaddingBottom = UDim.new(0.22, 0) })
+    pressFx(gb)
+    Drag(gb, gb, function() task.spawn(Gun.Grab, false) end)
+    GunTab:Toggle("Grab Gun Button", false, function(v)
+        gb.Visible = v
+        if v then local s = gb.Size; gb.Size = UDim2.fromOffset(0, 0); tw(gb, { Size = s }, 0.4, BACK) end
+    end)
+    GunTab:Stepper("Button Size", 40, 120, 4, S.gunBtnSize, function(v) return v .. " px" end, function(v)
+        S.gunBtnSize = v; tw(gb, { Size = UDim2.fromOffset(v, v) }, 0.2, BACK); Save()
+    end)
+    GunTab:Label("Drag the round button anywhere. Tap it to grab the dropped gun.")
+
+    task.spawn(function()
+        while Viski.alive do
+            if Gun.auto or (Gun.autoGG and not playerHasTool(LP, "Gun")) then pcall(Gun.Grab, true) end
+            if Gun.notifyDrop then
+                local drop = findDrop()
+                if drop and drop ~= Gun.lastDrop then
+                    Gun.lastDrop = drop
+                    Notify("A gun has been dropped!", 2, C.gold)
+                elseif not drop then
+                    Gun.lastDrop = nil
+                end
+            end
+            if Gun.notifyPickup then
+                local holding = playerHasTool(LP, "Gun")
+                if holding and not Gun.wasHolding then Notify("Gun picked up!", 2, C.green) end
+                Gun.wasHolding = holding
+            end
+            task.wait(0.45)
+        end
+    end)
+end
+
+----------------------------------------------------------------------
+-- TAB: WORLD (RAW bomb jump helpers)
+----------------------------------------------------------------
+local WorldTab = NewTab("World", "🌍")
+do
+    local bombState = { FakeBomb = { enabled = false, autoGet = false, cooldown = false }, GoldBomb = { enabled = false, autoGet = false, cooldown = false } }
+    local function findBomb(name)
+        local char = LP.Character
+        local bp = LP:FindFirstChildOfClass("Backpack")
+        local tool = char and char:FindFirstChild(name)
+        if not tool and bp then tool = bp:FindFirstChild(name) end
+        return tool
+    end
+    local function requestBomb(name)
+        local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+        local extras = remotes and remotes:FindFirstChild("Extras")
+        local toy = extras and extras:FindFirstChild("ReplicateToy")
+        if toy and toy:IsA("RemoteFunction") then
+            local ok = pcall(function() toy:InvokeServer(name) end)
+            return ok
+        end
+        return false
+    end
+    local function activateBomb(name, power)
+        local st = bombState[name]
+        if not st or st.cooldown then return end
+        local char, root, hum = LP.Character, myHRP(), myHum()
+        if not (char and root and hum and hum.Health > 0) then Notify("Character not ready", 2, C.redHi); return end
+        local state = hum:GetState()
+        if state ~= Enum.HumanoidStateType.Jumping and state ~= Enum.HumanoidStateType.Freefall and math.abs(root.AssemblyLinearVelocity.Y) < 1 then
+            Notify("Jump first, then activate the bomb jump", 2, C.gold); return
+        end
+        local bomb = findBomb(name)
+        if not bomb then
+            if st.autoGet then requestBomb(name) end
+            task.wait(0.15)
+            bomb = findBomb(name)
+        end
+        if not bomb then Notify(name == "GoldBomb" and "Gold Bomb is not available in this game" or "FakeBomb unavailable", 2.5, C.redHi); return end
+        if bomb.Parent ~= char then pcall(function() hum:EquipTool(bomb) end); task.wait(0.1) end
+        local remote = bomb:FindFirstChild("Remote", true)
+        local pos = root.Position + Cam().CFrame.LookVector * 3 + Vector3.new(0, -2, 0)
+        if remote and remote:IsA("RemoteEvent") then pcall(function() remote:FireServer(CFrame.new(pos), 50) end) end
+        local vel = root.AssemblyLinearVelocity
+        root.AssemblyLinearVelocity = Vector3.new(vel.X, vel.Y + power, vel.Z)
+        pcall(function() hum:ChangeState(Enum.HumanoidStateType.Jumping) end)
+        st.cooldown = true
+        task.delay(name == "GoldBomb" and 4 or 4, function() st.cooldown = false end)
+        task.delay(0.35, function() if bomb and bomb.Parent == char then pcall(function() bomb.Parent = LP:FindFirstChildOfClass("Backpack") or char end) end end)
+    end
+    WorldTab:Section("Bomb Jump+")
+    WorldTab:Toggle("Auto Get FakeBomb", false, function(v) bombState.FakeBomb.autoGet = v; if v then requestBomb("FakeBomb") end end)
+    WorldTab:Button("Bomb Jump+ (press while airborne)", function() activateBomb("FakeBomb", 65) end, C.gold)
+    WorldTab:Section("Gold Bomb Jump+")
+    WorldTab:Toggle("Auto Get GoldBomb", false, function(v) bombState.GoldBomb.autoGet = v; if v then requestBomb("GoldBomb") end end)
+    WorldTab:Button("Gold Bomb Jump+ (supported modes only)", function() activateBomb("GoldBomb", 65) end, C.gold)
+    WorldTab:Label("Bomb jump needs the matching toy/remotes in the current game mode. Gold Bomb may not exist in standard MM2.")
+end
+
+----------------------------------------------------------------
+-- TAB: INVENTORY (ported from raw.txt; client-side UI limit only)
+----------------------------------------------------------------
+
+----------------------------------------------------------------------
+-- EXTRAS A: bind buttons • desync • invisible • wallhop • FE anims • cursor • cleanup • info • presets • panic
+----------------------------------------------------------------------
+Viski.Binds, Viski.BindsLocked = {}, false
+local BindPos = {
+    aim = UDim2.new(1, -70, 0.25, 0), desync = UDim2.new(1, -70, 0.33, 0), invis = UDim2.new(1, -70, 0.41, 0),
+    killsheriff = UDim2.new(1, -70, 0.49, 0), shoot = UDim2.new(1, -70, 0.57, 0), touch = UDim2.new(1, -70, 0.65, 0),
+}
+Viski.BindPos = BindPos
+function Viski.MakeBind(label, defaultPos, onTap)
+    local b = New("TextButton", { Parent = Gui, AnchorPoint = Vector2.new(0.5, 0.5), Position = defaultPos, Size = UDim2.fromOffset(60, 60),
+        BackgroundColor3 = C.red, Text = "", AutoButtonColor = false, Visible = false, ZIndex = 110 })
+    New("UICorner", { Parent = b, CornerRadius = UDim.new(1, 0) }); Stroke(b, C.gold, 2.2, 0.1)
+    local l = New("TextLabel", { Parent = b, Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = label, TextColor3 = C.snow,
+        Font = Enum.Font.GothamBold, TextScaled = true, ZIndex = 111 })
+    New("UIPadding", { Parent = l, PaddingTop = UDim.new(0.28, 0), PaddingBottom = UDim.new(0.28, 0), PaddingLeft = UDim.new(0.14, 0), PaddingRight = UDim.new(0.14, 0) })
+    pressFx(b)
+    local home = defaultPos
+    b:GetPropertyChangedSignal("Position"):Connect(function()
+        if Viski.BindsLocked then
+            if b.Position ~= home then b.Position = home end
+        else
+            home = b.Position
+        end
+    end)
+    Drag(b, b, function() if onTap then onTap() end end)
+    local obj = { Button = b }
+    function obj.SetVisible(v) b.Visible = v end
+    function obj.SetSize(px) tw(b, { Size = UDim2.fromOffset(px, px) }, 0.2, BACK) end
+    function obj.SetActive(v) tw(b, { BackgroundColor3 = v and C.green or C.red }, 0.15) end
+    function obj.Reset() home = defaultPos; b.Position = defaultPos end
+    table.insert(Viski.Binds, obj)
+    return obj
+end
+function Viski.BindUI(tab, name, obj, pct)
+    tab:Toggle("Enable " .. name .. " Bind Button", false, function(v) obj.SetVisible(v) end)
+    tab:Slider(name .. " Bind Button Size", 5, 25, pct or 10, 1, function(v) obj.SetSize(math.floor(v * 6)) end)
+end
+onUnload(function() for _, o in ipairs(Viski.Binds) do pcall(function() o.Button:Destroy() end) end end)
+
+do
+    local GuiService = game:GetService("GuiService")
+
+    ------------------------------------------------------------------
+    -- DESYNC + INVISIBLE (Player tab)
+    ------------------------------------------------------------------
+    local Desync = { on = false, anchor = nil, pr = nil, pc = nil }
+    local desyncTog, desyncBind
+    local function setDesync(v)
+        Desync.on = v
+        if v then
+            local r = myHRP()
+            Desync.anchor = r and r.CFrame or nil
+            if not Desync.anchor then Desync.on = false end
+        else
+            Desync.anchor = nil
+            if Desync.pr and Desync.pr.Parent and Desync.pc then pcall(function() Desync.pr.CFrame = Desync.pc end) end
+            Desync.pr, Desync.pc = nil, nil
+        end
+        if desyncBind then desyncBind.SetActive(Desync.on) end
+        if desyncTog then desyncTog:Set(Desync.on, true) end
+    end
+    local rsName = "ViskiDesyncRestore_" .. tostring(LP.UserId)
+    RunService:BindToRenderStep(rsName, Enum.RenderPriority.Camera.Value - 1, function()
+        local r, cf = Desync.pr, Desync.pc
+        Desync.pr, Desync.pc = nil, nil
+        if r and r.Parent and cf then pcall(function() r.CFrame = cf end) end
+    end)
+    bind(RunService.Heartbeat, function()
+        if not Desync.on then return end
+        local r = myHRP()
+        if not r then return end
+        if not Desync.anchor then Desync.anchor = r.CFrame end
+        Desync.pr, Desync.pc = r, r.CFrame
+        pcall(function() r.CFrame = Desync.anchor end)
+    end)
+    bind(LP.CharacterAdded, function(ch)
+        if Desync.on then
+            task.wait(0.35)
+            local r = ch:FindFirstChild("HumanoidRootPart")
+            if r then Desync.anchor = r.CFrame end
+        end
+    end)
+    onUnload(function() Desync.on = false; pcall(function() RunService:UnbindFromRenderStep(rsName) end) end)
+
+    local Inv = { on = false, orig = {} }
+local invTog, invBind
+local function invRestore()
+    for part, t in pairs(Inv.orig) do
+        if part and part.Parent then
+            pcall(function() part.Transparency = t end)
+        end
+    end
+    table.clear(Inv.orig)
+end
+local function invCapture()
+    local ch = LP.Character
+    if not ch then return end
+    table.clear(Inv.orig)
+    for _, d in ipairs(ch:GetDescendants()) do
+        if d:IsA("BasePart") and d.Transparency == 0 then
+            Inv.orig[d] = d.Transparency
+        end
+    end
+end
+local function invApply()
+    invRestore()
+    if not Inv.on then return end
+    invCapture()
+    for part in pairs(Inv.orig) do
+        if part and part.Parent then
+            pcall(function() part.Transparency = 0.5 end)
+        end
+    end
+end
+local function setInv(v)
+    Inv.on = v
+    invApply()
+    if invBind then invBind.SetActive(v) end
+    if invTog then invTog:Set(v, true) end
+end
+bind(LP.CharacterAdded, function()
+    task.wait(1)
+    invCapture()
+    if Inv.on then
+        for part in pairs(Inv.orig) do
+            if part and part.Parent then
+                pcall(function() part.Transparency = 0.5 end)
+            end
+        end
+    end
+end)
+onUnload(function() Inv.on = false; invRestore() end)
+    if invBind then invBind.SetActive(v) end
+    if invTog then invTog:Set(v, true) end
+end
+bind(LP.CharacterAdded, function() task.wait(0.6); if Inv.on then invApply() end end)
+onUnload(function() Inv.on = false; invRestore() end)
+
+    PlayerTab:Section("Desync & Invisible")
+    desyncTog = Viski.PToggle(PlayerTab, "Desync", false, function(v) setDesync(v) end)
+    desyncBind = Viski.MakeBind("Desync", BindPos.desync, function() setDesync(not Desync.on) end)
+    Viski.BindUI(PlayerTab, "Desync", desyncBind, 10)
+    PlayerTab:Label("Desync keeps the server-facing position at the spot where you turned it on while you keep moving locally.")
+    invTog = Viski.PToggle(PlayerTab, "Invisible", false, function(v) setInv(v) end)
+    invBind = Viski.MakeBind("Invis", BindPos.invis, function() setInv(not Inv.on) end)
+    Viski.BindUI(PlayerTab, "Invisible", invBind, 10)
+
+    ------------------------------------------------------------------
+    -- WALLHOP + FE ANIMS + PRESTIGE (Player tab)
+    ------------------------------------------------------------------
+    local WH = { on = false, key = Enum.KeyCode.Space }
+    PlayerTab:Section("Wall Hop")
+    Viski.PToggle(PlayerTab, "WallHop", false, function(v) WH.on = v end)
+    PlayerTab:Selector("WallHop Jump Key", { "Space", "E", "Q", "F", "V", "LeftShift" }, "Space", function(v) WH.key = Enum.KeyCode[v] or Enum.KeyCode.Space end)
+    PlayerTab:Label("Press the key in the air next to a wall to kick off it.")
+    bind(UIS.InputBegan, function(input, gp)
+        if gp or not WH.on or input.KeyCode ~= WH.key then return end
+        local hrp, hum = myHRP(), myHum()
+        if not (hrp and hum) or hum.FloorMaterial ~= Enum.Material.Air then return end
+        local params = RaycastParams.new()
+        params.FilterType = Enum.RaycastFilterType.Exclude
+        params.FilterDescendantsInstances = { LP.Character }
+        for _, d in ipairs({ hrp.CFrame.LookVector, -hrp.CFrame.LookVector, hrp.CFrame.RightVector, -hrp.CFrame.RightVector }) do
+            local hit = Workspace:Raycast(hrp.Position, d * 3.2, params)
+            if hit and math.abs(hit.Normal.Y) < 0.3 then
+                hrp.AssemblyLinearVelocity = Vector3.new(hit.Normal.X * 28, 52, hit.Normal.Z * 28)
+                break
+            end
+        end
+    end)
+
+    local FE = { on = false, pack = "Ninja", orig = {} }
+    local PACKS = {
+        Ninja = { idle = "656117400", walk = "656121766", run = "656118852", jump = "656117878", fall = "656115606" },
+        Zombie = { idle = "616158929", walk = "616168032", run = "616163682", jump = "616161997", fall = "616157476" },
+        Levitation = { idle = "616006778", walk = "616013216", run = "616010382", jump = "616008936", fall = "616005863" },
+        Robot = { idle = "616088211", walk = "616095330", run = "616091570", jump = "616090535", fall = "616087089" },
+        Cartoony = { idle = "742637544", walk = "742640026", run = "742638842", jump = "742637942", fall = "742637151" },
+        Mage = { idle = "707742142", walk = "707897309", run = "707861613", jump = "707853694", fall = "707829716" },
+        Superhero = { idle = "616111295", walk = "616122287", run = "616117076", jump = "616115533", fall = "616108001" },
+    }
+    local function feSlots(an)
+        local out = {}
+        local function add(folder, child, key)
+            local f = an:FindFirstChild(folder)
+            local a = f and f:FindFirstChild(child)
+            if a and a:IsA("Animation") then out[#out + 1] = { a, key } end
+        end
+        add("idle", "Animation1", "idle"); add("idle", "Animation2", "idle")
+        add("walk", "WalkAnim", "walk"); add("run", "RunAnim", "run")
+        add("jump", "JumpAnim", "jump"); add("fall", "FallAnim", "fall")
+        return out
+    end
+    local function feRefresh(an)
+        local h = myHum()
+        an.Disabled = true
+        if h then for _, t in ipairs(h:GetPlayingAnimationTracks()) do pcall(function() t:Stop() end) end end
+        task.wait(0.1)
+        an.Disabled = false
+    end
+    local function feApply()
+        local ch = LP.Character
+        local an = ch and ch:FindFirstChild("Animate")
+        if not an then return end
+        for _, slot in ipairs(feSlots(an)) do
+            local a, key = slot[1], slot[2]
+            if FE.orig[a] == nil then FE.orig[a] = a.AnimationId end
+            if FE.on then a.AnimationId = "rbxassetid://" .. PACKS[FE.pack][key]
+            else a.AnimationId = FE.orig[a] end
+        end
+        feRefresh(an)
+    end
+    PlayerTab:Section("FE Animations")
+    Viski.PToggle(PlayerTab, "Enable FE Anims", false, function(v) FE.on = v; task.spawn(feApply) end)
+    PlayerTab:Selector("Animation Pack", { "Ninja", "Zombie", "Levitation", "Robot", "Cartoony", "Mage", "Superhero" }, "Ninja", function(v)
+        FE.pack = v
+        if FE.on then task.spawn(feApply) end
+    end)
+    bind(LP.CharacterAdded, function() table.clear(FE.orig); task.wait(1.2); if FE.on then feApply() end end)
+
+    local prestigeOn = false
+    local function fireKeyword(kw)
+        local hit = false
+        pcall(function()
+            for _, obj in ipairs(ReplicatedStorage:GetDescendants()) do
+                if obj:IsA("RemoteEvent") and string.find(string.lower(obj.Name), kw, 1, true) then
+                    pcall(function() obj:FireServer() end)
+                    hit = true
+                end
+            end
+        end)
+        return hit
+    end
+    PlayerTab:Section("Prestige")
+    Viski.PToggle(PlayerTab, "Auto Prestige", false, function(v) prestigeOn = v end)
+    PlayerTab:Button("Prestige Now", function()
+        if fireKeyword("prestige") then Notify("Prestige remote fired", 2) else Notify("No prestige remote found", 2.5, C.redHi) end
+    end)
+    task.spawn(function()
+        while Viski.alive do
+            task.wait(2)
+            if prestigeOn then pcall(fireKeyword, "prestige") end
+        end
+    end)
+
+    ------------------------------------------------------------------
+    -- CLEANUP / PERFORMANCE (World tab)
+    ------------------------------------------------------------------
+    local Clean = { coins = false, optCoins = false, corpses = false, pets = false, frame = false }
+    local hid = { coins = {}, corpses = {}, pets = {} }
+    local emitters = {}
+    local function hideTree(root, store)
+        for _, d in ipairs(root:GetDescendants()) do
+            if d:IsA("BasePart") and not store[d] then store[d] = true; d.LocalTransparencyModifier = 1 end
+        end
+        if root:IsA("BasePart") and not store[root] then store[root] = true; root.LocalTransparencyModifier = 1 end
+    end
+    local function restoreStore(store)
+        for part in pairs(store) do if part.Parent then pcall(function() part.LocalTransparencyModifier = 0 end) end end
+        table.clear(store)
+    end
+    local function restoreEmitters()
+        for inst, was in pairs(emitters) do if inst.Parent then pcall(function() inst.Enabled = was end) end end
+        table.clear(emitters)
+    end
+    local frameSaved
+    local function setFrame(on)
+        if on then
+            if not frameSaved then
+                frameSaved = {}
+                pcall(function() frameSaved.q = settings().Rendering.QualityLevel end)
+                pcall(function() frameSaved.shadows = game:GetService("Lighting").GlobalShadows end)
+            end
+            pcall(function() settings().Rendering.QualityLevel = Enum.QualityLevel.Level01 end)
+            pcall(function() game:GetService("Lighting").GlobalShadows = false end)
+        elseif frameSaved then
+            if frameSaved.q then pcall(function() settings().Rendering.QualityLevel = frameSaved.q end) end
+            if frameSaved.shadows ~= nil then pcall(function() game:GetService("Lighting").GlobalShadows = frameSaved.shadows end) end
+            frameSaved = nil
+        end
+    end
+    task.spawn(function()
+        while Viski.alive do
+            task.wait(1)
+            pcall(function()
+                if Clean.coins or Clean.optCoins then
+                    for _, m in ipairs(Workspace:GetChildren()) do
+                        local cc = (m:IsA("Model") or m:IsA("Folder")) and m:FindFirstChild("CoinContainer")
+                        if cc then
+                            if Clean.coins then hideTree(cc, hid.coins) end
+                            if Clean.optCoins then
+                                for _, d in ipairs(cc:GetDescendants()) do
+                                    if (d:IsA("ParticleEmitter") or d:IsA("Trail") or d:IsA("Beam") or d:IsA("PointLight") or d:IsA("SpotLight")) and emitters[d] == nil then
+                                        emitters[d] = d.Enabled; d.Enabled = false
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+                if Clean.corpses then
+                    for _, pl in ipairs(Players:GetPlayers()) do
+                        local ch = pl.Character
+                        local h = ch and ch:FindFirstChildOfClass("Humanoid")
+                        if ch and h and h.Health <= 0 and pl ~= LP then hideTree(ch, hid.corpses) end
+                    end
+                end
+                if Clean.pets then
+                    local function scan(parent)
+                        for _, c in ipairs(parent:GetChildren()) do
+                            local n = string.lower(c.Name)
+                            if (c:IsA("Model") or c:IsA("BasePart")) and (n == "pet" or n == "pets" or n == "petdisplay" or n == "petmodel") then hideTree(c, hid.pets) end
+                        end
+                    end
+                    scan(Workspace)
+                    for _, pl in ipairs(Players:GetPlayers()) do if pl.Character then scan(pl.Character) end end
+                end
+            end)
+        end
+    end)
+    onUnload(function() restoreStore(hid.coins); restoreStore(hid.corpses); restoreStore(hid.pets); restoreEmitters(); setFrame(false) end)
+
+    WorldTab:Section("Performance & Cleanup")
+    WorldTab:Toggle("Optimize Coins", false, function(v) Clean.optCoins = v; if not v then restoreEmitters() end end)
+    WorldTab:Toggle("Auto Remove Coins", false, function(v) Clean.coins = v; if not v then restoreStore(hid.coins) end end)
+    WorldTab:Toggle("Auto Remove Corpses", false, function(v) Clean.corpses = v; if not v then restoreStore(hid.corpses) end end)
+    WorldTab:Toggle("Auto Remove Pets Display", false, function(v) Clean.pets = v; if not v then restoreStore(hid.pets) end end)
+    WorldTab:Toggle("Enable Frame Enhancement", false, function(v) Clean.frame = v; setFrame(v) end)
+    WorldTab:Label("Removed items are only hidden on your screen. Coins are still collectable by Auto Farm.")
+
+    ------------------------------------------------------------------
+    -- ROUND INFO (World tab)
+    ------------------------------------------------------------------
+    local Info = { timer = false, notify = false }
+    local timerLbl = New("TextLabel", { Parent = Gui, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 8), Size = UDim2.fromOffset(100, 26),
+        BackgroundColor3 = C.bg, BackgroundTransparency = 0.25, TextColor3 = C.gold, Font = Enum.Font.GothamBold, TextSize = 16, Text = "--:--",
+        Visible = false, ZIndex = 100 })
+    Corner(timerLbl, 8); Stroke(timerLbl, C.line, 1, 0.4)
+    task.spawn(function()
+        while Viski.alive do
+            task.wait(0.25)
+            if Info.timer then
+                local text
+                pcall(function()
+                    local pg = LP:FindFirstChild("PlayerGui")
+                    local main = pg and pg:FindFirstChild("MainGUI")
+                    local g = main and main:FindFirstChild("Game")
+                    local t = g and g:FindFirstChild("Timer", true)
+                    if t and t:IsA("TextLabel") then text = t.Text
+                    elseif t then local tl = t:FindFirstChildWhichIsA("TextLabel", true); text = tl and tl.Text end
+                end)
+                timerLbl.Text = (text and text ~= "") and text or "--:--"
+            end
+        end
+    end)
+    local announced = false
+    task.spawn(function()
+        while Viski.alive do
+            task.wait(1)
+            if Info.notify then
+                local m = Roles.Find("murderer")
+                local s = Roles.Find("sheriff") or Roles.Find("hero")
+                if not m then announced = false
+                elseif not announced then
+                    announced = true
+                    Notify("Murderer: " .. m.DisplayName .. (s and ("  |  Sheriff: " .. s.DisplayName) or ""), 5, C.redHi)
+                end
+            end
+        end
+    end)
+    WorldTab:Section("Round Info")
+    WorldTab:Toggle("Show Round Timer", false, function(v) Info.timer = v; timerLbl.Visible = v end)
+    WorldTab:Toggle("Instant Role Detection", false, function(v) Roles.fast = v end)
+    WorldTab:Toggle("Auto Notify Roles", false, function(v) Info.notify = v; announced = false end)
+    WorldTab:Slider("Role Cache TTL", 2, 15, 8, 1, function(v) Roles.ttl = v end, function(v) return v .. " s" end)
+    WorldTab:Button("Show Murderer Chance", function()
+        local found
+        for _, o in ipairs(ReplicatedStorage:GetDescendants()) do
+            if o:IsA("RemoteFunction") and string.find(string.lower(o.Name), "chance", 1, true) then
+                local ok, res = pcall(function() return o:InvokeServer() end)
+                if ok and res ~= nil then found = tostring(res) break end
+            end
+        end
+        if found then Notify("Murderer chance: " .. found, 4, C.gold) else Notify("Murderer chance is not available right now", 3, C.redHi) end
+    end)
+    WorldTab:Button("Refresh Roles", function() pcall(Roles.Scan, true); Notify("Roles refreshed", 1.5) end)
+
+    ------------------------------------------------------------------
+    -- CURSOR / NOTIFICATIONS / BINDS / PRESETS / PANIC (World tab)
+    ------------------------------------------------------------------
+    local CUR = { on = false, design = "Dot", scale = 1, useColor = false }
+    local cursor = New("Frame", { Parent = Gui, AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(24, 24), BackgroundTransparency = 1,
+        Visible = false, ZIndex = 500 })
+    local function curColor() return CUR.useColor and C.redHi or C.snow end
+    local function buildCursor()
+        for _, c in ipairs(cursor:GetChildren()) do c:Destroy() end
+        local s = 24 * CUR.scale
+        cursor.Size = UDim2.fromOffset(s, s)
+        local col = curColor()
+        if CUR.design == "Dot" then
+            local d = New("Frame", { Parent = cursor, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(0.3, 0.3), BackgroundColor3 = col, BorderSizePixel = 0, ZIndex = 501 })
+            New("UICorner", { Parent = d, CornerRadius = UDim.new(1, 0) })
+        elseif CUR.design == "Cross" then
+            New("Frame", { Parent = cursor, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(1, 0, 0, 2), BackgroundColor3 = col, BorderSizePixel = 0, ZIndex = 501 })
+            New("Frame", { Parent = cursor, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(0, 2, 1, 0), BackgroundColor3 = col, BorderSizePixel = 0, ZIndex = 501 })
+        else
+            local r = New("Frame", { Parent = cursor, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(0.8, 0.8), BackgroundTransparency = 1, ZIndex = 501 })
+            New("UICorner", { Parent = r, CornerRadius = UDim.new(1, 0) })
+            Stroke(r, col, 2, 0)
+        end
+    end
+    buildCursor()
+    bind(RunService.RenderStepped, function()
+        if not CUR.on then return end
+        local cam = Cam()
+        local loc = UIS:GetMouseLocation()
+        if UIS.MouseBehavior == Enum.MouseBehavior.LockCenter and cam then loc = cam.ViewportSize / 2 end
+        cursor.Position = UDim2.fromOffset(loc.X, loc.Y)
+    end)
+    onUnload(function() pcall(function() UIS.MouseIconEnabled = true end) end)
+    WorldTab:Section("Cursor & Interface")
+    WorldTab:Toggle("Enable Custom Cursor", false, function(v)
+        CUR.on = v; cursor.Visible = v
+        pcall(function() UIS.MouseIconEnabled = not v end)
+    end)
+    WorldTab:Selector("Cursor Design", { "Dot", "Cross", "Ring" }, "Dot", function(v) CUR.design = v; buildCursor() end)
+    WorldTab:Slider("Cursor Artwork Scale", 0.5, 3, 1, 0.1, function(v) CUR.scale = v; buildCursor() end)
+    WorldTab:Toggle("Enable Cursor Color", false, function(v) CUR.useColor = v; buildCursor() end)
+    WorldTab:Toggle("Notifications", true, function(v) Viski.muteNotifs = not v end)
+
+    WorldTab:Section("Bind Buttons")
+    WorldTab:Toggle("Lock Bind Buttons", false, function(v) Viski.BindsLocked = v end)
+    WorldTab:Button("Reset Bind Layout", function()
+        for _, o in ipairs(Viski.Binds) do o.Reset() end
+        Notify("Bind layout reset", 2)
+    end)
+
+    WorldTab:Section("Presets & Panic")
+    local presetSlot = "Slot 1"
+    WorldTab:Selector("Your Presets", { "Slot 1", "Slot 2", "Slot 3" }, "Slot 1", function(v) presetSlot = v end)
+    WorldTab:Button("Save Preset", function()
+        S.presets = type(S.presets) == "table" and S.presets or {}
+        local snap = {}
+        for k, v in pairs(S) do if k ~= "presets" and type(v) ~= "table" and type(v) ~= "userdata" then snap[k] = v end end
+        S.presets[presetSlot] = snap
+        Save()
+        Notify("Saved " .. presetSlot, 2, C.green)
+    end)
+    WorldTab:Button("Load Preset", function()
+        local snap = type(S.presets) == "table" and S.presets[presetSlot]
+        if type(snap) ~= "table" then Notify(presetSlot .. " is empty", 2, C.redHi) return end
+        for k, v in pairs(snap) do S[k] = v end
+        Save()
+        Notify("Loaded " .. presetSlot .. " (re-execute to fully apply)", 3, C.green)
+    end)
+    WorldTab:Button("Panic", function()
+        pcall(Act.StopFling)
+        for _, t in ipairs(Viski.Panic) do pcall(function() t:Set(false) end) end
+        for _, b in ipairs(Viski.Binds) do b.SetVisible(false) end
+        Notify("Panic: everything is off", 2.5, C.redHi)
+    end, C.red)
+
+local InventoryTab = NewTab("Inventory Unlocker", "🎒")
+do
+    local Inventory = {
+        alive = true,
+        enabled = S.inventoryEnabled == true,
+        maxItems = math.clamp(math.floor(tonumber(S.inventoryMaxItems) or 9999), 2, 9999),
+        changed = {},
+        warnings = {},
+        generation = 0,
+    }
+
+    local function inventoryWarn(key, message)
+        if Inventory.warnings[key] then return end
+        Inventory.warnings[key] = true
+        warn("[ViskiLoader Inventory] " .. message)
+    end
+
+    local debugLibrary = type(debug) == "table" and debug or {}
+    local function resolveFunction(primary, fallback, external)
+        if type(primary) == "function" then return primary end
+        if type(fallback) == "function" then return fallback end
+        if type(external) == "function" then return external end
+    end
+
+    local env = genv or _G
+    local getGC = resolveFunction(getgc, nil, env.getgc)
+    local readUpvalues = resolveFunction(debugLibrary.getupvalues, getupvalues, env.getupvalues)
+    local writeUpvalue = resolveFunction(debugLibrary.setupvalue, setupvalue, env.setupvalue)
+    local readInfo = resolveFunction(debugLibrary.getinfo, getinfo, env.getinfo)
+    local readConstants = resolveFunction(debugLibrary.getconstants, getconstants, env.getconstants)
+    local readName = resolveFunction(debugLibrary.info, nil, env.debug and env.debug.info)
+
+    local statusLabel
+    local function setInventoryStatus(message)
+        if statusLabel then statusLabel:Set(message) end
+    end
+
+    local function isInventoryFunction(fn)
+        local name
+        if readInfo then
+            local ok, info = pcall(readInfo, fn)
+            if ok and type(info) == "table" then name = info.name end
+        elseif readName then
+            local ok, value = pcall(readName, fn, "n")
+            if ok then name = value end
+        end
+        if name == "updateItemFrame" or name == "onItemEquipped" then return true end
+        if readConstants then
+            local ok, constants = pcall(readConstants, fn)
+            if ok and type(constants) == "table" then
+                local touch, equip = false, false
+                for _, value in pairs(constants) do
+                    if value == "TouchBinding" then touch = true end
+                    if value == "EquipButton" then equip = true end
+                end
+                return touch and equip
+            end
+        end
+        return false
+    end
+
+    local function writeAndVerify(fn, index, value)
+        local ok, err = pcall(writeUpvalue, fn, index, value)
+        if not ok then return false, tostring(err) end
+        local readable, values = pcall(readUpvalues, fn)
+        if not readable or type(values) ~= "table" or values[index] ~= value then
+            return false, "upvalue verification failed"
+        end
+        return true
+    end
+
+    local function restoreInventoryOriginals()
+        local allRestored = true
+        for fn, slots in pairs(Inventory.changed) do
+            local readable, values = pcall(readUpvalues, fn)
+            if not readable or type(values) ~= "table" then
+                allRestored = false
+                inventoryWarn("restore-read", "Could not inspect changed values; restoration is pending.")
+            else
+                for index, saved in pairs(slots) do
+                    local current = values[index]
+                    if current == saved.original then
+                        slots[index] = nil
+                    elseif current ~= saved.last then
+                        inventoryWarn("conflict", "A game value changed independently; left it untouched.")
+                        slots[index] = nil
+                    else
+                        local ok, err = writeAndVerify(fn, index, saved.original)
+                        if ok then slots[index] = nil
+                        else
+                            allRestored = false
+                            inventoryWarn("restore-write", "Could not restore an original value: " .. tostring(err))
+                        end
+                    end
+                end
+            end
+            if next(slots) == nil then Inventory.changed[fn] = nil end
+        end
+        return allRestored
+    end
+
+    local function applyInventoryLimit()
+        if not (getGC and readUpvalues and writeUpvalue and (readInfo or readName or readConstants)) then
+            setInventoryStatus("UNSUPPORTED | Executor debug functions unavailable")
+            inventoryWarn("debug", "Required debug functions are unavailable; no inventory values were changed.")
+            return 0
+        end
+        local ok, objects = pcall(getGC)
+        if not ok or type(objects) ~= "table" then
+            setInventoryStatus("ERROR | Could not scan client functions")
+            inventoryWarn("scan", "getgc failed: " .. tostring(objects))
+            return 0
+        end
+
+        local count = 0
+        for _, fn in pairs(objects) do
+            if type(fn) == "function" and (Inventory.changed[fn] or isInventoryFunction(fn)) then
+                local readable, values = pcall(readUpvalues, fn)
+                if readable and type(values) == "table" then
+                    for index, value in pairs(values) do
+                        if type(index) == "number" and index >= 1 and index % 1 == 0 and type(value) == "number" then
+                            local slots = Inventory.changed[fn]
+                            local saved = slots and slots[index]
+                            -- The raw module targets the game's small client UI caps (3/10),
+                            -- not server inventory ownership or item granting.
+                            if saved or value == 10 or value == 3 then
+                                if not saved then
+                                    slots = slots or {}
+                                    Inventory.changed[fn] = slots
+                                    saved = { original = value, last = value }
+                                    slots[index] = saved
+                                end
+                                if value == Inventory.maxItems then
+                                    saved.last = Inventory.maxItems
+                                    count = count + 1
+                                elseif value == saved.last or value == saved.original then
+                                    saved.last = Inventory.maxItems
+                                    local applied = writeAndVerify(fn, index, Inventory.maxItems)
+                                    if applied then count = count + 1
+                                    else inventoryWarn("apply", "Could not write/verify a client UI limit.") end
+                                else
+                                    inventoryWarn("conflict", "A changed game value was left untouched.")
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        if count > 0 then
+            setInventoryStatus("ON | Client UI limit: " .. Inventory.maxItems .. " | verified: " .. count)
+        else
+            setInventoryStatus("WAITING | Inventory UI function not found yet")
+        end
+        return count
+    end
+
+    local function requestInventoryApply()
+        Inventory.generation = Inventory.generation + 1
+        local token = Inventory.generation
+        if not Inventory.enabled then
+            local restored = restoreInventoryOriginals()
+            setInventoryStatus(restored and "OFF | Original client values restored" or "OFF | Restore pending; press Retry")
+            return
+        end
+        setInventoryStatus("Applying client-side UI limit...")
+        task.spawn(function()
+            for _, delayTime in ipairs({0.2, 0.8, 2.0}) do
+                task.wait(delayTime)
+                if not Inventory.alive or Inventory.generation ~= token or not Inventory.enabled then return end
+                applyInventoryLimit()
+            end
+        end)
+    end
+
+    InventoryTab:Section("Inventory Unlimiter V5")
+    InventoryTab:Label("Client-side inventory display limit only. This does not grant items, change server inventory, or bypass ownership checks. Requires executor debug functions supported by the raw module.")
+    local inventoryToggle = InventoryTab:Toggle("Unlimit Inventory", Inventory.enabled, function(value)
+        Inventory.enabled = value
+        S.inventoryEnabled = value
+        Save()
+        requestInventoryApply()
+    end)
+    InventoryTab:Slider("Max Items", 2, 9999, Inventory.maxItems, 1, function(value)
+        Inventory.maxItems = math.clamp(math.floor(value), 2, 9999)
+        S.inventoryMaxItems = Inventory.maxItems
+        Save()
+        if Inventory.enabled then requestInventoryApply() end
+    end)
+    statusLabel = InventoryTab:Label("Initializing...")
+    InventoryTab:Button("Reapply / Retry", function() requestInventoryApply() end, C.green)
+
+    local inventoryCharacterConnection = bind(LP.CharacterAdded, function()
+        task.wait(0.65)
+        if Inventory.alive and Inventory.enabled then requestInventoryApply() end
+    end)
+    onUnload(function()
+        if inventoryCharacterConnection then inventoryCharacterConnection:Disconnect(); inventoryCharacterConnection = nil end
+        Inventory.alive = false
+        Inventory.generation = Inventory.generation + 1
+        restoreInventoryOriginals()
+    end)
+
+    requestInventoryApply()
+end
+
+----------------------------------------------------------------
+-- ROLE TABS: Sheriff and Murderer
+----------------------------------------------------------------------
+local SheriffTab = GunTab
+local MurdererTab = NewTab("Murderer", "🔪")
+do
+    local function knife()
+        local function find(parent)
+            if not parent then return nil end
+            local k = parent:FindFirstChild("Knife")
+            if k and k:IsA("Tool") then return k end
+        end
+        local c = LP.Character
+        local k = find(c)
+        if k then return k end
+        local src = find(LP:FindFirstChildOfClass("Backpack"))
+        if src then
+            local h = myHum()
+            if h then pcall(function() h:EquipTool(src) end) end
+            return find(c) or src
+        end
+    end
+    local function stab(k, hrp)
+    if not (k and hrp) then return false end
+    local ev = k:FindFirstChild("Events") or k
+    local candidates_stab, candidates_touch = {}, {}
+    local function addIf(list, obj)
+        if obj and obj:IsA("RemoteEvent") and not table.find(list, obj) then
+            table.insert(list, obj)
+        end
+    end
+    for _, name in ipairs({"KnifeStabbed", "Stabbed", "Stab", "KnifeStab", "Attack"}) do
+        addIf(candidates_stab, ev:FindFirstChild(name))
+        addIf(candidates_stab, k:FindFirstChild(name, true))
+    end
+    for _, name in ipairs({"HandleTouched", "Touched", "Hit", "Touch"}) do
+        addIf(candidates_touch, ev:FindFirstChild(name))
+        addIf(candidates_touch, k:FindFirstChild(name, true))
+    end
+    local handle = k:FindFirstChild("Handle", true)
+    local ok = false
+    pcall(function()
+        if handle and type(firetouchinterest) == "function" then
+            firetouchinterest(handle, hrp, 0)
+            firetouchinterest(handle, hrp, 1)
+            firetouchinterest(hrp, handle, 0)
+            firetouchinterest(hrp, handle, 1)
+            ok = true
+        end
+    end)
+    for _, rem in ipairs(candidates_touch) do
+        pcall(function() rem:FireServer(hrp) end)
+        ok = true
+    end
+    for _, rem in ipairs(candidates_stab) do
+        pcall(function() rem:FireServer() end)
+        ok = true
+    end
+    return ok
+end
+    local function targets(filter)
+        local out = {}
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= LP and (not filter or filter(p)) then
+                local h = p.Character and p.Character:FindFirstChildOfClass("Humanoid")
+                local r = p.Character and p.Character:FindFirstChild("HumanoidRootPart")
+                if h and r and h.Health > 0 then table.insert(out, r) end
+            end
+        end
+        return out
+    end
+    MurdererTab:Section("Murderer Tools")
+    MurdererTab:Button("Kill Sheriff", function()
+        local k = knife()
+        if not k then Notify("You need the knife for this", 2.5, C.redHi) return end
+        local list = targets(function(p) return Roles.Get(p) == "sheriff" or Roles.Get(p) == "hero" end)
+        if #list == 0 then Notify("No sheriff found", 2, C.redHi) return end
+        for _, r in ipairs(list) do stab(k, r) end
+    end)
+    Viski.KillSheriff = function()
+        local k = knife()
+        if not k then return end
+        for _, r in ipairs(targets(function(p) return Roles.Get(p) == "sheriff" or Roles.Get(p) == "hero" end)) do stab(k, r) end
+    end
+    local autoKill = false
+    local AimLastAutoKill = 0
+    Viski.PToggle(MurdererTab, "Auto Kill (when Murderer)", false, function(v) autoKill = v end)
+    bind(RunService.Heartbeat, function()
+        if not autoKill or myRole() ~= "murderer" then return end
+        local k = knife()
+        if not k then return end
+        local now = os.clock()
+        if now - (AimLastAutoKill or 0) < 0.8 then return end
+        AimLastAutoKill = now
+        for _, r in ipairs(targets()) do if r and r.Parent then stab(k, r) end end
+    end)
+    MurdererTab:Button("Kill All", function()
+        local k = knife()
+        if not k then Notify("You need the knife for this", 2.5, C.redHi) return end
+        local list = targets()
+        for _, r in ipairs(list) do stab(k, r) end
+        Notify("Stabbed " .. #list .. " player(s)", 2)
+    end, C.redHi)
+    SheriffTab:Section("Aimlock")
+    local Aim = { enabled = false, smooth = 18, prediction = 0.12, targetPart = "Head", wallCheck = true, key = Enum.KeyCode.T, fov = false, fovRadius = 250, hPred = false, selected = nil }
+    local function aimTarget()
+        local best, bestDistance = nil, math.huge
+        local camera = Cam()
+        if not camera then return nil end
+        for _, player in ipairs(Players:GetPlayers()) do
+            if player ~= LP then
+                local character = player.Character
+                local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+                local root = character and character:FindFirstChild("HumanoidRootPart")
+                local part = character and (character:FindFirstChild(Aim.targetPart) or root)
+                local isMurderer = (Aim.selected ~= nil and player == Aim.selected) or (Aim.selected == nil and (Roles.Get(player) == "murderer" or playerHasTool(player, "Knife")))
+                if isMurderer and humanoid and humanoid.Health > 0 and root and part then
+                    local distance = (root.Position - (myHRP() and myHRP().Position or camera.CFrame.Position)).Magnitude
+                    if distance < bestDistance then best, bestDistance = { player = player, part = part }, distance end
+                end
+            end
+        end
+        return best
+    end
+    Viski.PToggle(SheriffTab, "Enable Aimlock", false, function(v) Aim.enabled = v end)
+    SheriffTab:Toggle("Aimlock Wall Check", true, function(v) Aim.wallCheck = v end)
+    SheriffTab:Slider("Aimlock Smoothness", 1, 40, 18, 1, function(v) Aim.smooth = v end)
+    SheriffTab:Slider("Aimlock Prediction", 0, 0.3, 0.12, 0.01, function(v) Aim.prediction = v end)
+    SheriffTab:Selector("Aimlock Target Part", { "Head", "HumanoidRootPart" }, "Head", function(v) Aim.targetPart = v end)
+    SheriffTab:Label("Targets the detected Murderer. Press T to toggle Aimlock.")
+    bind(UIS.InputBegan, function(input, processed)
+        if not processed and input.KeyCode == Aim.key and not UIS:GetFocusedTextBox() then
+            Aim.enabled = not Aim.enabled
+        end
+    end)
+    local aimStepName = "ViskiAimlock_" .. tostring(LP.UserId)
+    RunService:BindToRenderStep(aimStepName, Enum.RenderPriority.Camera.Value + 1, function(dt)
+        if not Viski.alive or not Aim.enabled then return end
+        local camera = Cam()
+        local target = aimTarget()
+        if not camera or not target or not target.part or not target.part.Parent then return end
+        local part = target.part
+        if Aim.fov then
+            local sp, onScreen = camera:WorldToViewportPoint(part.Position)
+            if not onScreen or (Vector2.new(sp.X, sp.Y) - camera.ViewportSize / 2).Magnitude > Aim.fovRadius then return end
+        end
+        if Aim.wallCheck then
+            local params = RaycastParams.new()
+            params.FilterType = Enum.RaycastFilterType.Exclude
+            params.FilterDescendantsInstances = { LP.Character, camera }
+            local direction = part.Position - camera.CFrame.Position
+            local hit = Workspace:Raycast(camera.CFrame.Position, direction, params)
+            if hit and not hit.Instance:IsDescendantOf(target.player.Character) then return end
+        end
+        local velocity = part.AssemblyLinearVelocity
+        local point = part.Position + (Aim.hPred and Vector3.new(velocity.X, 0, velocity.Z) or velocity) * Aim.prediction
+        local desired = CFrame.lookAt(camera.CFrame.Position, point)
+        local alpha = 1 - math.exp(-Aim.smooth * math.max(dt, 1/240))
+        camera.CFrame = camera.CFrame:Lerp(desired, math.clamp(alpha, 0, 1))
+    end)
+    onUnload(function() pcall(function() RunService:UnbindFromRenderStep(aimStepName) end) end)
+
+    -- RAW Silent Aim adapter: redirect only the game's Shoot remote while a live target is found.
+    local Silent = { piercer = false, tr = { style = "Beam", width = 0.12, duration = 0.8, rainbow = false, impact = false, muzzle = false }, gun = false, knife = false, prediction = 0.12, part = "Head", tracer = false, wallCheck = true, wallbang = false, mode = "Noir", otherShots = false }
+    Viski.Silent = Silent
+    local function silentTarget()
+        local best, bestDist = nil, math.huge
+        local origin = myHRP() and myHRP().Position or (Cam() and Cam().CFrame.Position)
+        if not origin then return nil end
+        local desiredRole
+        if Silent.force then desiredRole = "murderer"
+        elseif Silent.gun and myRole() == "sheriff" then desiredRole = "murderer"
+        elseif Silent.knife and myRole() == "murderer" then desiredRole = "sheriff" end
+        for _, plr in ipairs(Players:GetPlayers()) do
+            if plr ~= LP then
+                local ch = plr.Character
+                local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+                local root = ch and ch:FindFirstChild("HumanoidRootPart")
+                local part = ch and (ch:FindFirstChild(Silent.part) or root)
+                local role = Roles.Get(plr)
+                if role == "unknown" or role == nil then
+                    if playerHasTool(plr, "Knife") then role = "murderer"
+                    elseif playerHasTool(plr, "Gun") then role = "sheriff" end
+                end
+                local roleMatch = not desiredRole or role == desiredRole or (desiredRole == "sheriff" and role == "hero")
+                if hum and hum.Health > 0 and root and part and roleMatch then
+                    local d = (root.Position - origin).Magnitude
+                    if d < bestDist then best, bestDist = { player = plr, part = part }, d end
+                end
+            end
+        end
+        return best
+    end
+    local function flashAt(pos, size, col, life)
+        local fp = Instance.new("Part")
+        fp.Anchored = true; fp.CanCollide = false; fp.CanQuery = false; fp.CanTouch = false; fp.Shape = Enum.PartType.Ball
+        fp.Material = Enum.Material.Neon; fp.Color = col; fp.Size = Vector3.new(size, size, size); fp.Position = pos; fp.Parent = Workspace
+        TweenService:Create(fp, TweenInfo.new(life), { Size = Vector3.new(size * 2.4, size * 2.4, size * 2.4), Transparency = 1 }):Play()
+        task.delay(life + 0.05, function() fp:Destroy() end)
+    end
+    local function drawShot(fromPos, toPos, force)
+        if not Silent.tracer and not force then return end
+        local terrain = Workspace:FindFirstChildOfClass("Terrain")
+        if not terrain then return end
+        local tr = Silent.tr
+        local a0, a1 = Instance.new("Attachment"), Instance.new("Attachment")
+        a0.WorldPosition, a1.WorldPosition = fromPos, toPos
+        a0.Parent, a1.Parent = terrain, terrain
+        local beam = Instance.new("Beam")
+        beam.Name = "ViskiBulletTracer"; beam.Attachment0 = a0; beam.Attachment1 = a1
+        beam.FaceCamera = true
+        local w = tr.width
+        if tr.style == "Thin" then w = w * 0.4 end
+        beam.Width0 = w; beam.Width1 = w * 0.3
+        beam.LightEmission = 1
+        if tr.rainbow then
+            local h = (os.clock() * 0.6) % 1
+            beam.Color = ColorSequence.new(Color3.fromHSV(h, 1, 1), Color3.fromHSV((h + 0.3) % 1, 1, 1))
+        elseif tr.style == "Neon" then
+            beam.Color = ColorSequence.new(Color3.fromRGB(80, 220, 255), Color3.fromRGB(120, 90, 255))
+        else
+            beam.Color = ColorSequence.new(C.gold, C.redHi)
+        end
+        beam.Parent = terrain
+        if tr.muzzle then flashAt(fromPos, 0.6, Color3.fromRGB(255, 220, 120), 0.15) end
+        if tr.impact then flashAt(toPos, 0.8, Color3.fromRGB(255, 90, 90), 0.3) end
+        task.delay(tr.duration, function() if beam then beam:Destroy() end; if a0 then a0:Destroy() end; if a1 then a1:Destroy() end end)
+    end
+    SheriffTab:Section("Silent Aim (Gun)")
+    Viski.PToggle(SheriffTab, "Silent Aim (Gun)", false, function(v) Silent.gun = v end)
+    Viski.PToggle(MurdererTab, "Knife Target Redirect", false, function(v) Silent.knife = v end)
+    SheriffTab:Toggle("Silent Aim Wall Check", true, function(v) Silent.wallCheck = v end)
+    Viski.PToggle(SheriffTab, "Wallbang (Ignore Local Wall Check)", false, function(v) Silent.wallbang = v end)
+    SheriffTab:Toggle("Bullet Tracer", false, function(v) Silent.tracer = v end)
+    SheriffTab:Label("Wallbang only skips the client-side visibility check; server-side hit validation still applies.")
+    SheriffTab:Slider("Silent Aim Prediction", 0, 0.35, 0.12, 0.01, function(v) Silent.prediction = v end)
+    SheriffTab:Selector("Silent Aim Mode", { "Noir", "Tering" }, "Noir", function(v) Silent.mode = v end)
+    SheriffTab:Selector("Silent Aim Target Part", { "Head", "HumanoidRootPart" }, "Head", function(v) Silent.part = v end)
+    local oldNamecall, silentHookInstalled
+if type(hookmetamethod) == "function" and type(getnamecallmethod) == "function" and type(newcclosure) == "function" then
+    local ok, old = pcall(function()
+        local previous
+        previous = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
+            local method = getnamecallmethod()
+            if method == "FireServer" and Viski.alive and (Silent.gun or Silent.knife) then
+                local remoteName = tostring(self.Name)
+                local isShoot = remoteName == "Shoot" and Silent.gun
+                local isKnife = (remoteName == "Throw" or remoteName == "KnifeThrown" or remoteName == "ThrowKnife") and Silent.knife
+                if isShoot or isKnife then
+                    local target = silentTarget()
+                    if target and target.part and target.part.Parent then
+                        local part = target.part
+                        local aim = part.Position + part.AssemblyLinearVelocity * Silent.prediction
+                        local bypassWall = Silent.wallbang == true
+                        local visible = true
+                        if Silent.wallCheck and not bypassWall then
+                            local camera = Cam()
+                            if camera then
+                                local params = RaycastParams.new()
+                                params.FilterType = Enum.RaycastFilterType.Exclude
+                                params.FilterDescendantsInstances = { LP.Character, camera }
+                                local direction = aim - camera.CFrame.Position
+                                local hit = Workspace:Raycast(camera.CFrame.Position, direction, params)
+                                if hit and not hit.Instance:IsDescendantOf(target.player.Character) then visible = false end
+                            end
+                        end
+                        local args = { ... }
+                        local changed = false
+                        if visible or bypassWall then
+                            local forcePiercer = bypassWall
+                            for i = 1, math.min(#args, 4) do
+                                local kind = typeof(args[i])
+                                if kind == "CFrame" then
+                                    if i == 1 then
+                                        local o = args[i].Position
+                                        if forcePiercer or (Silent.piercer and Silent.mode ~= "Tering") then
+                                            local dv = aim - o
+                                            if dv.Magnitude > 4 then o = aim - dv.Unit * 3 end
+                                        end
+                                        args[i] = CFrame.lookAt(o, aim)
+                                    else
+                                        args[i] = CFrame.new(aim)
+                                    end
+                                    changed = true
+                                elseif kind == "Vector3" then
+                                    if i > 1 then
+                                        local v = args[i]
+                                        local mag = v.Magnitude
+                                        if mag > 5 then
+                                            args[i] = aim
+                                        else
+                                            local originPos = typeof(args[1]) == "CFrame" and args[1].Position or (Cam() and Cam().CFrame.Position) or aim
+                                            local dir = (aim - originPos)
+                                            if dir.Magnitude > 0.1 then
+                                                args[i] = dir.Unit * math.max(mag, 1)
+                                            else
+                                                args[i] = aim
+                                            end
+                                        end
+                                        changed = true
+                                    end
+                                end
+                            end
+                        end
+                        if changed then
+                            local camera = Cam()
+                            local fromPos = camera and camera.CFrame.Position or aim
+                            drawShot(fromPos, aim)
+                            local ok2, res2 = pcall(function() return previous(self, table.unpack(args)) end)
+                            if ok2 then return res2 end
+                        end
+                    end
+                end
+            end
+            return previous(self, ...)
+        end))
+        return previous
+    end)
+    if ok and type(old) == "function" then oldNamecall = old; silentHookInstalled = true end
+end
+    if not silentHookInstalled then
+        SheriffTab:Label("Silent Aim hook unavailable in this executor; Aimlock remains available.")
+    end
+    onUnload(function() Silent.gun, Silent.knife, Silent.tracer, Silent.wallbang, Silent.force = false, false, false, false, false end)
+
+
+    ------------------------------------------------------------------
+    -- KILL AURA (green shield that grows with the range)
+    ------------------------------------------------------------------
+    local Aura = { enabled = false, range = 20, transparency = 0.7, last = 0 }
+    local shield
+    local function destroyShield() if shield then pcall(function() shield:Destroy() end); shield = nil end end
+    local function ensureShield()
+        if shield and shield.Parent then return shield end
+        shield = Instance.new("Part")
+        shield.Name = "ViskiAuraShield"; shield.Shape = Enum.PartType.Ball
+        shield.Anchored = true; shield.CanCollide = false; shield.CanQuery = false; shield.CanTouch = false
+        shield.CastShadow = false; shield.Material = Enum.Material.SmoothPlastic
+        shield.Color = Color3.fromRGB(70, 255, 130)
+        shield.Parent = Workspace
+        return shield
+    end
+    MurdererTab:Section("Kill Aura")
+    Viski.PToggle(MurdererTab, "Kill Aura", false, function(v) Aura.enabled = v; if not v then destroyShield() end end)
+    MurdererTab:Slider("Aura Range", 5, 100, 20, 1, function(v) Aura.range = v end, function(v) return v .. " studs" end)
+    MurdererTab:Slider("Shield Transparency", 0.1, 0.95, 0.7, 0.05, function(v) Aura.transparency = v end)
+    MurdererTab:Label("Stabs everyone inside the green shield while you hold the Knife. Bigger range = bigger shield.")
+    bind(RunService.Heartbeat, function()
+        if not Aura.enabled or not Viski.alive then return end
+        local hrp = myHRP()
+        if not hrp then destroyShield() return end
+        local s = ensureShield()
+        local d = Aura.range * 2
+        s.Size = Vector3.new(d, d, d); s.CFrame = hrp.CFrame; s.Transparency = Aura.transparency
+        local now = os.clock()
+        if now - Aura.last < 0.3 then return end
+        Aura.last = now
+        local k = knife()
+        if not k then return end
+        for _, r in ipairs(targets()) do
+            if r.Parent and (r.Position - hrp.Position).Magnitude <= Aura.range then stab(k, r) end
+        end
+    end)
+    onUnload(function() Aura.enabled = false; destroyShield() end)
+
+    ------------------------------------------------------------------
+    -- KILL PLAYERS (right side panel of the Murderer tab)
+    ------------------------------------------------------------------
+    do
+        local function killPlayer(p)
+    if not p or not p.Parent then return end
+    local k = knife()
+    if not k then
+        local bp = LP:FindFirstChildOfClass("Backpack")
+        if bp then
+            local kb = bp:FindFirstChild("Knife")
+            if kb and kb:IsA("Tool") then
+                local hum = myHum()
+                if hum then pcall(function() hum:EquipTool(kb) end) end
+                task.wait(0.15)
+                k = knife()
+            end
+        end
+    end
+    if not k then Notify("You need the Knife (Murderer) to kill players", 2.5, C.redHi) return end
+    task.spawn(function()
+        for _ = 1, 6 do
+            local ch = p.Character
+            local r = ch and (ch:FindFirstChild("HumanoidRootPart") or ch:FindFirstChild("Head"))
+            local h = ch and ch:FindFirstChildOfClass("Humanoid")
+            if not (r and h) or h.Health <= 0 then break end
+            if k.Parent ~= LP.Character then
+                local hum = myHum()
+                if hum then pcall(function() hum:EquipTool(k) end) end
+                task.wait(0.1)
+            end
+            stab(k, r)
+            task.wait(0.12)
+        end
+        local h = p.Character and p.Character:FindFirstChildOfClass("Humanoid")
+        if not h or h.Health <= 0 then Notify("Killed " .. p.DisplayName, 2, C.green)
+        else Notify("Could not kill " .. p.DisplayName, 2, C.redHi) end
+    end)
+end
+        local holder, scroll = MurdererTab.Holder, MurdererTab.Scroll
+        scroll.Size = UDim2.new(0.56, -4, 1, 0)
+        local panel = New("Frame", { Parent = holder, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -2, 0, 0),
+            Size = UDim2.new(0.44, -4, 1, -4), BackgroundColor3 = C.card, BorderSizePixel = 0, ZIndex = 5 })
+        Corner(panel, 10); Stroke(panel, C.line, 1, 0.55)
+        New("TextLabel", { Parent = panel, Position = UDim2.fromOffset(10, 6), Size = UDim2.new(1, -20, 0, 20), BackgroundTransparency = 1,
+            Text = "Kill Players", TextColor3 = C.gold, Font = Enum.Font.GothamBlack, TextSize = 15, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 6 })
+        New("TextLabel", { Parent = panel, Position = UDim2.fromOffset(10, 27), Size = UDim2.new(1, -20, 0, 30), BackgroundTransparency = 1,
+            Text = "instant kill players, you dont need to go him.", TextColor3 = C.dim, Font = Enum.Font.Gotham, TextSize = 11,
+            TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, ZIndex = 6 })
+        local list = New("ScrollingFrame", { Parent = panel, Position = UDim2.fromOffset(6, 62), Size = UDim2.new(1, -12, 1, -68),
+            BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3, ScrollBarImageColor3 = C.gold,
+            AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(), ZIndex = 6 })
+        New("UIListLayout", { Parent = list, Padding = UDim.new(0, 5), SortOrder = Enum.SortOrder.LayoutOrder })
+        local ROW = 46
+        local sig
+        local function build(players)
+            for _, c in ipairs(list:GetChildren()) do if c:IsA("GuiObject") then c:Destroy() end end
+            for i, p in ipairs(players) do
+                local role = Roles.Get(p)
+                local col = Roles.color[role]
+                local row = New("Frame", { Parent = list, Size = UDim2.new(1, -4, 0, ROW), BackgroundColor3 = C.bg, BorderSizePixel = 0, LayoutOrder = i, ZIndex = 7 })
+                Corner(row, 10); Stroke(row, col, 1.4, 0.4)
+                local av = New("ImageLabel", { Parent = row, Position = UDim2.fromOffset(6, (ROW - 32) / 2), Size = UDim2.fromOffset(32, 32),
+                    BackgroundColor3 = C.card, ZIndex = 8, ImageTransparency = (role == "dead" or role == "lobby") and 0.4 or 0,
+                    Image = "rbxthumb://type=AvatarHeadShot&id=" .. p.UserId .. "&w=100&h=100" })
+                New("UICorner", { Parent = av, CornerRadius = UDim.new(1, 0) })
+                Stroke(av, col, 2)
+                New("TextLabel", { Parent = row, Position = UDim2.fromOffset(44, 6), Size = UDim2.new(1, -90, 0, 18), BackgroundTransparency = 1,
+                    Text = p.DisplayName, TextColor3 = col, Font = Enum.Font.GothamBold, TextSize = 13, TextXAlignment = Enum.TextXAlignment.Left,
+                    TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 8 })
+                New("TextLabel", { Parent = row, Position = UDim2.fromOffset(44, 24), Size = UDim2.new(1, -90, 0, 16), BackgroundTransparency = 1,
+                    Text = Roles.label[role] or role, TextColor3 = col, TextTransparency = 0.25, Font = Enum.Font.Gotham, TextSize = 11,
+                    TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 8 })
+                local skull = New("TextButton", { Parent = row, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -6, 0.5, 0),
+                    Size = UDim2.fromOffset(34, 34), BackgroundColor3 = C.red, Text = "☠", TextColor3 = Color3.new(1, 1, 1),
+                    Font = Enum.Font.GothamBold, TextSize = 20, AutoButtonColor = false, ZIndex = 9 })
+                Corner(skull, 8)
+                Viski.Icon(skull, "skull", 20)
+                skull.MouseButton1Click:Connect(function() killPlayer(p) end)
+            end
+        end
+        task.spawn(function()
+            while Viski.alive do
+                if holder.Visible then
+                    local players = Roles.Sorted(false, false)
+                    local parts = {}
+                    for _, p in ipairs(players) do parts[#parts + 1] = p.UserId .. ":" .. tostring(Roles.Get(p)) end
+                    local s = table.concat(parts, ",")
+                    if s ~= sig then sig = s; pcall(build, players) end
+                end
+                task.wait(0.5)
+            end
+        end)
+    end
+
+    ------------------------------------------------------------------
+    -- EXTRAS: gun utilities • aimlock extras • tracers • knife utilities • bind buttons
+    ------------------------------------------------------------------
+    do
+        local GunX = { trigger = false, trigWall = true, trigPred = false, aura = false, auraRange = 60 }
+        local autoMurd = { on = false, delay = 0.6, last = 0 }
+        local function shootMurderer()
+            local g = equipGun()
+            if not g then Notify("You need the gun", 2, C.redHi) return false end
+            local pg, pf = Silent.gun, Silent.force
+            Silent.gun, Silent.force = true, true
+            pcall(function() g:Activate() end)
+            task.delay(0.4, function() Silent.gun, Silent.force = pg, pf end)
+            return true
+        end
+        Viski.ShootMurderer = shootMurderer
+
+        SheriffTab:Section("Gun Utilities")
+        Viski.PToggle(SheriffTab, "Gun Trigger Bot", false, function(v) GunX.trigger = v end)
+        SheriffTab:Toggle("Gun Trigger Bot Wall Check", true, function(v) GunX.trigWall = v end)
+        SheriffTab:Toggle("Apply Prediction On Gun Trigger Bot", false, function(v) GunX.trigPred = v end)
+        Viski.PToggle(SheriffTab, "Auto Murderer", false, function(v) autoMurd.on = v end)
+        SheriffTab:Slider("Auto Murderer Delay", 0.1, 3, 0.6, 0.1, function(v) autoMurd.delay = v end, function(v) return string.format("%.1f s", v) end)
+        Viski.PToggle(SheriffTab, "Gun Aura", false, function(v) GunX.aura = v end)
+        SheriffTab:Slider("Gun Aura Range", 10, 300, 60, 5, function(v) GunX.auraRange = v end, function(v) return v .. " studs" end)
+        SheriffTab:Toggle("Piercer Bullet", false, function(v) Silent.piercer = v end)
+        SheriffTab:Label("Piercer: the shot starts right next to the target, so walls in between don't block it. Use it together with Silent Aim.")
+
+        local trigArmed = true
+        bind(RunService.RenderStepped, function()
+            if not GunX.trigger or not Viski.alive then return end
+            local ch = LP.Character
+            if not (ch and ch:FindFirstChild("Gun")) then return end
+            local cam = Cam()
+            local m = Roles.Find("murderer")
+            local mc = m and m ~= LP and m.Character
+            if not (cam and mc) then return end
+            local loc = UIS:GetMouseLocation()
+            if UIS.MouseBehavior == Enum.MouseBehavior.LockCenter then loc = cam.ViewportSize / 2 end
+            local ray = cam:ViewportPointToRay(loc.X, loc.Y)
+            local params = RaycastParams.new()
+            params.FilterType = Enum.RaycastFilterType.Exclude
+            params.FilterDescendantsInstances = { ch }
+            local onTarget = false
+            local root = mc:FindFirstChild("HumanoidRootPart")
+            if GunX.trigWall then
+                local hit = Workspace:Raycast(ray.Origin, ray.Direction * 600, params)
+                if hit and hit.Instance:IsDescendantOf(mc) then onTarget = true end
+            elseif root then
+                local pos = root.Position + (GunX.trigPred and root.AssemblyLinearVelocity * Silent.prediction or Vector3.zero)
+                local v = pos - ray.Origin
+                local proj = v:Dot(ray.Direction)
+                if proj > 0 then onTarget = (v - ray.Direction * proj).Magnitude < 2.5 end
+            end
+            if onTarget and trigArmed then trigArmed = false; shootMurderer()
+            elseif not onTarget then trigArmed = true end
+        end)
+        task.spawn(function()
+            local last = 0
+            while Viski.alive do
+                task.wait(0.15)
+                if GunX.aura and playerHasTool(LP, "Gun") and os.clock() - last > 0.9 then
+                    local m = Roles.Find("murderer")
+                    local mr = m and m ~= LP and m.Character and m.Character:FindFirstChild("HumanoidRootPart")
+                    local me = myHRP()
+                    if mr and me and isAlive(m) and (mr.Position - me.Position).Magnitude <= GunX.auraRange then
+                        local clear = true
+                        if not Silent.wallbang then
+                            local params = RaycastParams.new()
+                            params.FilterType = Enum.RaycastFilterType.Exclude
+                            params.FilterDescendantsInstances = { LP.Character }
+                            local hit = Workspace:Raycast(me.Position, mr.Position - me.Position, params)
+                            if hit and not hit.Instance:IsDescendantOf(m.Character) then clear = false end
+                        end
+                        if clear then last = os.clock(); shootMurderer() end
+                    end
+                end
+            end
+        end)
+        task.spawn(function()
+            while Viski.alive do
+                task.wait(0.1)
+                if autoMurd.on and os.clock() - autoMurd.last >= autoMurd.delay and playerHasTool(LP, "Gun") then
+                    local m = Roles.Find("murderer")
+                    if m and m ~= LP and isAlive(m) then
+                        autoMurd.last = os.clock()
+                        shootMurderer()
+                    end
+                end
+            end
+        end)
+
+        -- shoot murder + aimlock bind buttons
+        SheriffTab:Section("Shoot Murder & Aimlock Buttons")
+        SheriffTab:Button("Shoot Murder", function() shootMurderer() end, C.red)
+        local shootBind = Viski.MakeBind("Shoot", Viski.BindPos.shoot, function() shootMurderer() end)
+        Viski.BindUI(SheriffTab, "Shoot Murder", shootBind, 10)
+        local aimBind
+        aimBind = Viski.MakeBind("Aim", Viski.BindPos.aim, function() Aim.enabled = not Aim.enabled; aimBind.SetActive(Aim.enabled) end)
+        Viski.BindUI(SheriffTab, "Aimlock", aimBind, 10)
+
+        -- aimlock extras
+        SheriffTab:Section("Aimlock Extras")
+        local fovC = New("Frame", { Parent = Gui, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+            Size = UDim2.fromOffset(500, 500), BackgroundTransparency = 1, Visible = false, ZIndex = 90 })
+        New("UICorner", { Parent = fovC, CornerRadius = UDim.new(1, 0) }); Stroke(fovC, C.gold, 1.5, 0.35)
+        onUnload(function() pcall(function() fovC:Destroy() end) end)
+        SheriffTab:Toggle("Aimlock FOV Check", false, function(v) Aim.fov = v; fovC.Visible = v end)
+        SheriffTab:Slider("Aimlock FOV Radius", 50, 800, 250, 10, function(v) Aim.fovRadius = v; fovC.Size = UDim2.fromOffset(v * 2, v * 2) end)
+        SheriffTab:Toggle("Aimlock Horizontal Prediction", false, function(v) Aim.hPred = v end)
+        local autoPred = false
+        SheriffTab:Toggle("Auto Prediction", false, function(v) autoPred = v end)
+        task.spawn(function()
+            local stats = game:GetService("Stats")
+            while Viski.alive do
+                task.wait(1)
+                if autoPred then
+                    pcall(function()
+                        local ping = stats.Network.ServerStatsItem["Data Ping"]:GetValue()
+                        local pr = math.clamp(ping / 1000 * 1.1, 0.04, 0.3)
+                        Aim.prediction, Silent.prediction = pr, pr
+                    end)
+                end
+            end
+        end)
+        local aimLbl = SheriffTab:Label("Aimlock target: <b>Auto Murderer</b>")
+        local function aimLabel() aimLbl:Set("Aimlock target: <b>" .. (Aim.selected and Aim.selected.DisplayName or "Auto Murderer") .. "</b>") end
+        SheriffTab:Button("Next Aimlock Target", function()
+            local list = {}
+            for _, pl in ipairs(Players:GetPlayers()) do if pl ~= LP then list[#list + 1] = pl end end
+            table.sort(list, function(a, b) return string.lower(a.Name) < string.lower(b.Name) end)
+            local idx = 0
+            for i, pl in ipairs(list) do if pl == Aim.selected then idx = i end end
+            Aim.selected = list[idx + 1]   -- after the last player it goes back to Auto Murderer
+            aimLabel()
+        end)
+        SheriffTab:Button("Clear Aimlock Player Selection", function() Aim.selected = nil; aimLabel() end)
+
+        -- tracer settings
+        SheriffTab:Section("Tracer Settings")
+        SheriffTab:Selector("Tracer Style", { "Beam", "Neon", "Thin" }, "Beam", function(v) Silent.tr.style = v end)
+        SheriffTab:Slider("Tracer Width", 0.05, 0.6, 0.12, 0.01, function(v) Silent.tr.width = v end)
+        SheriffTab:Slider("Tracer Duration", 0.2, 3, 0.8, 0.1, function(v) Silent.tr.duration = v end, function(v) return v .. " s" end)
+        SheriffTab:Toggle("Rainbow Tracers", false, function(v) Silent.tr.rainbow = v end)
+        SheriffTab:Toggle("Impact Effect", false, function(v) Silent.tr.impact = v end)
+        SheriffTab:Toggle("Muzzle Flash", false, function(v) Silent.tr.muzzle = v end)
+        SheriffTab:Toggle("Show Other Shots", false, function(v) Silent.otherShots = v end)
+        SheriffTab:Button("Preview Tracer", function()
+            local cam = Cam()
+            if not cam then return end
+            local from = cam.CFrame.Position + cam.CFrame.LookVector * 3 + Vector3.new(0, -1, 0)
+            drawShot(from, cam.CFrame.Position + cam.CFrame.LookVector * 60, true)
+        end)
+        task.spawn(function()
+            local firing = {}
+            while Viski.alive do
+                task.wait(0.05)
+                if not Silent.otherShots then
+                    table.clear(firing)
+                else
+                    for _, pl in ipairs(Players:GetPlayers()) do
+                        if pl ~= LP then
+                            local ch = pl.Character
+                            local g = ch and ch:FindFirstChild("Gun")
+                            local handle = g and g:FindFirstChild("Handle")
+                            if handle then
+                                local snd
+                                for _, child in ipairs(handle:GetChildren()) do
+                                    if child:IsA("Sound") and string.find(string.lower(child.Name), "fire", 1, true) then
+                                        snd = child
+                                        break
+                                    end
+                                end
+                                if snd then
+                                    if snd.Playing and not firing[pl] then
+                                        firing[pl] = true
+                                        local from = handle.Position
+                                        drawShot(from, from + handle.CFrame.LookVector * 120, true)
+                                    elseif not snd.Playing then
+                                        firing[pl] = nil
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end)
+
+        -- knife utilities
+        MurdererTab:Section("Knife Utilities")
+        local KX = { aura = false, radius = 25, wall = true, prioSheriff = false, instant = false, fast = false, autoSheriff = false }
+        Viski.PToggle(MurdererTab, "KnifeThrown Aura", false, function(v) KX.aura = v end)
+        MurdererTab:Slider("Knife Throw Aura", 1, 100, 25, 1, function(v) KX.radius = v end, function(v) return v .. " studs" end)
+        MurdererTab:Toggle("Knife Wall Check", true, function(v) KX.wall = v end)
+        MurdererTab:Toggle("Prioritize Sheriff", false, function(v) KX.prioSheriff = v end)
+        MurdererTab:Toggle("Instant Throw", false, function(v) KX.instant = v end)
+        MurdererTab:Toggle("Fast Throw", false, function(v) KX.fast = v end)
+        Viski.PToggle(MurdererTab, "Auto Kill Sheriff", false, function(v) KX.autoSheriff = v end)
+        MurdererTab:Label("Instant / Fast Throw shorten the delay between the aura's throws.")
+        local function throwKnife(part)
+            local k = knife()
+            local me = myHRP()
+            if not (k and me) then return false end
+            local ev = k:FindFirstChild("Events") or k
+            local rem = ev:FindFirstChild("KnifeThrown") or ev:FindFirstChild("Throw") or k:FindFirstChild("KnifeThrown", true) or k:FindFirstChild("Throw", true)
+            if not (rem and rem:IsA("RemoteEvent")) then return false end
+            local aim = part.Position + part.AssemblyLinearVelocity * Silent.prediction
+            pcall(function() rem:FireServer(CFrame.new(me.Position, aim), aim) end)
+            return true
+        end
+        task.spawn(function()
+            local last = 0
+            while Viski.alive do
+                task.wait(0.1)
+                local cd = KX.instant and 0.15 or (KX.fast and 0.35 or 0.8)
+                if KX.aura and myRole() == "murderer" and os.clock() - last > cd then
+                    local me = myHRP()
+                    if me then
+                        local best, bestScore
+                        for _, pl in ipairs(Players:GetPlayers()) do
+                            if pl ~= LP and isAlive(pl) then
+                                local r = pl.Character:FindFirstChild("HumanoidRootPart")
+                                local d = r and (r.Position - me.Position).Magnitude
+                                if r and d <= KX.radius then
+                                    local ok = true
+                                    if KX.wall then
+                                        local params = RaycastParams.new()
+                                        params.FilterType = Enum.RaycastFilterType.Exclude
+                                        params.FilterDescendantsInstances = { LP.Character }
+                                        local hit = Workspace:Raycast(me.Position, r.Position - me.Position, params)
+                                        if hit and not hit.Instance:IsDescendantOf(pl.Character) then ok = false end
+                                    end
+                                    if ok then
+                                        local role = Roles.Get(pl)
+                                        local score = d - ((KX.prioSheriff and (role == "sheriff" or role == "hero")) and 1000 or 0)
+                                        if not bestScore or score < bestScore then best, bestScore = r, score end
+                                    end
+                                end
+                            end
+                        end
+                        if best and throwKnife(best) then last = os.clock() end
+                    end
+                end
+            end
+        end)
+        task.spawn(function()
+            while Viski.alive do
+                task.wait(0.8)
+                if KX.autoSheriff and myRole() == "murderer" then pcall(Viski.KillSheriff) end
+            end
+        end)
+        local ksBind = Viski.MakeBind("KS", Viski.BindPos.killsheriff, function() pcall(Viski.KillSheriff) end)
+        Viski.BindUI(MurdererTab, "Kill Sheriff", ksBind, 10)
+    end
+
+    MurdererTab:Section("Info")
+    MurdererTab:Label("These work while you hold the Knife as the Murderer.")
+end
+
+----------------------------------------------------------------------
+-- TAB: MATCH FINISHER
+----------------------------------------------------------------------
+local FinisherTab = NewTab("Match Finisher", "💀")
+do
+    local Fin = {
+        autoClassic = false, autoSafe = false,
+        running = false, retryEvery = 1.2,
+        safeBehindDist = 6, phase = "idle",
+    }
+
+    local function fin_round_live()
+        for _, p in ipairs(Players:GetPlayers()) do
+            local r = Roles.Get(p)
+            if r == "murderer" or r == "sheriff" or r == "hero" then return true end
+        end
+        return false
+    end
+
+    local function fin_find_murderer()
+        local m = Roles.Find("murderer")
+        if m and m ~= LP then return m end
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= LP and playerHasTool(p, "Knife") then return p end
+        end
+    end
+
+    local function fin_my_gun()
+        local ch = LP.Character
+        if not ch then return nil end
+        local g = ch:FindFirstChild("Gun")
+        if g and g:IsA("Tool") then return g end
+        local bp = LP:FindFirstChildOfClass("Backpack")
+        g = bp and bp:FindFirstChild("Gun")
+        if g and g:IsA("Tool") then
+            local hum = ch:FindFirstChildOfClass("Humanoid")
+            if hum then pcall(function() hum:EquipTool(g) end) end
+            return ch:FindFirstChild("Gun")
+        end
+    end
+
+    local function fin_grab_sheriff_gun()
+        local sh = Roles.Find("sheriff") or Roles.Find("hero")
+        if sh and sh ~= LP then
+            pcall(function() Act.Fling(sh) end)
+            task.wait(0.4)
+        end
+        return fin_my_gun()
+    end
+
+    local function fin_classic()
+        if Fin.running then return end
+        local murderer = fin_find_murderer()
+        if not murderer then Notify("No murderer found", 2, C.redHi); return end
+        if not fin_my_gun() then fin_grab_sheriff_gun() end
+        if not fin_my_gun() then Notify("Could not get a Gun", 2.5, C.redHi); return end
+        Fin.running, Fin.phase = true, "classic"
+        task.spawn(function()
+            Silent.gun, Silent.wallbang, Silent.piercer, Silent.force = true, true, true, true
+            task.wait(0.15)
+            for _ = 1, 3 do
+                local g = fin_my_gun()
+                if g then pcall(function() g:Activate() end) end
+                task.wait(0.08)
+            end
+            task.wait(0.1)
+            Silent.gun, Silent.wallbang, Silent.piercer, Silent.force = false, false, false, false
+            Fin.running, Fin.phase = false, "idle"
+        end)
+    end
+
+    local function fin_safe()
+        if Fin.running then return end
+        local murderer = fin_find_murderer()
+        if not murderer then Notify("No murderer found", 2, C.redHi); return end
+        if not fin_my_gun() then fin_grab_sheriff_gun() end
+        if not fin_my_gun() then Notify("Could not get a Gun", 2.5, C.redHi); return end
+        Fin.running, Fin.phase = true, "safe"
+        task.spawn(function()
+            local myRoot, myHum = myHRP(), myHum()
+            local tChar = murderer.Character
+            local tRoot = tChar and tChar:FindFirstChild("HumanoidRootPart")
+            local tHum = tChar and tChar:FindFirstChildOfClass("Humanoid")
+            if not (myRoot and myHum and tRoot and tHum) then
+                Fin.running, Fin.phase = false, "idle"; return
+            end
+            if myHum.Health <= 0 or tHum.Health <= 0 then
+                Fin.running, Fin.phase = false, "idle"; return
+            end
+            myRoot.CFrame = tRoot.CFrame * CFrame.new(0, 1.4, Fin.safeBehindDist)
+            myRoot.AssemblyLinearVelocity = Vector3.zero
+            myRoot.AssemblyAngularVelocity = Vector3.zero
+            local head = tChar:FindFirstChild("Head") or tRoot
+            local cam = Cam()
+            if cam then cam.CFrame = CFrame.lookAt(cam.CFrame.Position, head.Position) end
+            for _ = 1, 3 do
+                local g = fin_my_gun()
+                if g then pcall(function() g:Activate() end) end
+                task.wait(0.08)
+            end
+            Fin.running, Fin.phase = false, "idle"
+        end)
+    end
+
+    task.spawn(function()
+        while Viski.alive do
+            task.wait(Fin.retryEvery)
+            if Fin.autoClassic and not Fin.running and fin_round_live() then fin_classic() end
+        end
+    end)
+    task.spawn(function()
+        while Viski.alive do
+            task.wait(Fin.retryEvery)
+            if Fin.autoSafe and not Fin.running and fin_round_live() then fin_safe() end
+        end
+    end)
+
+    FinisherTab:Section("Manual")
+    FinisherTab:Button("Run Match Finisher (Classic)", function()
+        if Fin.running then Notify("Finisher already running", 2, C.redHi); return end
+        fin_classic()
+    end, C.red)
+    FinisherTab:Button("Run Match Finisher (Safe)", function()
+        if Fin.running then Notify("Finisher already running", 2, C.redHi); return end
+        fin_safe()
+    end, C.green)
+
+    FinisherTab:Section("Auto")
+    FinisherTab:Toggle("Auto Match Finisher (Classic)", false, function(v) Fin.autoClassic = v end)
+    FinisherTab:Toggle("Auto Match Finisher (Safe)", false, function(v) Fin.autoSafe = v end)
+    FinisherTab:Slider("Safe Behind Distance", 3, 12, Fin.safeBehindDist, 1, function(v) Fin.safeBehindDist = v end, function(v) return v .. " studs" end)
+    FinisherTab:Slider("Auto Retry Interval", 0.5, 5, Fin.retryEvery, 0.1, function(v) Fin.retryEvery = v end, function(v) return string.format("%.1f s", v) end)
+
+    FinisherTab:Section("Status")
+    local finLbl = FinisherTab:Label("Finisher: idle")
+    bind(RunService.Heartbeat, function()
+        if FinisherTab.Holder.Visible then
+            local m = fin_find_murderer()
+            finLbl:Set(string.format(
+                "Finisher: <b>%s</b>\nAuto classic: <b>%s</b>   Auto safe: <b>%s</b>\nMurderer: <b>%s</b>",
+                Fin.running and (Fin.phase .. " running") or "idle",
+                Fin.autoClassic and "on" or "off",
+                Fin.autoSafe and "on" or "off",
+                m and m.DisplayName or "none"
+            ))
+        end
+    end)
+
+    FinisherTab:Label("Classic: Sheriff'i fling eder, Gun'u alır, sonra wallbang + silent aim ile kafadan vurur. Safe: Murderer'ın arkasına teleport olur ve Gun.Activate() çağırır — silent aim ve wallbang kullanmaz. İkisinin de Auto hali var.")
+end
+
+----------------------------------------------------------------------
+-- TAB: VISUALS
+----------------------------------------------------------------------
+local VisTab = NewTab("Visuals", "👁️")
+do
+    local ESP = { role = false, names = false, gun = false, fb = false }
+    local folder = New("Folder", { Name = "ViskiESP", Parent = Gui })
+    local objs = {}
+    local function clear(p)
+        local o = objs[p]
+        if o then
+            if o.hl then o.hl:Destroy() end
+            if o.bb then o.bb:Destroy() end
+            objs[p] = nil
+        end
+    end
+    local gunHL
+    local origLight
+    task.spawn(function()
+        while Viski.alive do
+            for _, p in ipairs(Players:GetPlayers()) do
+                if p ~= LP then
+                    local char = p.Character
+                    local head = char and char:FindFirstChild("Head")
+                    local role = Roles.Get(p)
+                    local o = objs[p]
+                    if char and head and (ESP.role or ESP.names) then
+                        if not o then o = {}; objs[p] = o end
+                        local col = Roles.color[role]
+                        if ESP.role then
+                            if not o.hl or o.hl.Adornee ~= char then
+                                if o.hl then o.hl:Destroy() end
+                                o.hl = New("Highlight", { Parent = folder, Adornee = char, FillTransparency = 0.6, OutlineTransparency = 0,
+                                    DepthMode = Enum.HighlightDepthMode.AlwaysOnTop })
+                            end
+                            o.hl.FillColor, o.hl.OutlineColor = col, col
+                        elseif o.hl then o.hl:Destroy(); o.hl = nil end
+                        if ESP.names then
+                            if not o.bb or o.bb.Adornee ~= head then
+                                if o.bb then o.bb:Destroy() end
+                                o.bb = New("BillboardGui", { Parent = folder, Adornee = head, AlwaysOnTop = true, Size = UDim2.fromOffset(160, 34),
+                                    StudsOffset = Vector3.new(0, 2.6, 0) })
+                                o.tl = New("TextLabel", { Parent = o.bb, Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
+                                    Font = Enum.Font.GothamBold, TextSize = 14, TextStrokeTransparency = 0.4 })
+                            end
+                            o.tl.Text = p.DisplayName .. "\n[" .. Roles.label[role] .. "]"
+                            o.tl.TextColor3 = col
+                        elseif o.bb then o.bb:Destroy(); o.bb = nil end
+                    else clear(p) end
+                end
+            end
+            if ESP.gun then
+                local d = Workspace:FindFirstChild("GunDrop", true)
+                if d and d:IsA("BasePart") then
+                    if not gunHL or gunHL.Adornee ~= d then
+                        if gunHL then gunHL:Destroy() end
+                        gunHL = New("Highlight", { Parent = folder, Adornee = d, FillColor = C.gold, OutlineColor = C.gold,
+                            FillTransparency = 0.3, DepthMode = Enum.HighlightDepthMode.AlwaysOnTop })
+                    end
+                elseif gunHL then gunHL:Destroy(); gunHL = nil end
+            elseif gunHL then gunHL:Destroy(); gunHL = nil end
+            task.wait(0.25)
+        end
+    end)
+    bind(Players.PlayerRemoving, clear)
+
+    VisTab:Section("ESP")
+    VisTab:Toggle("Role ESP", false, function(v) ESP.role = v end)
+    VisTab:Toggle("Name ESP", false, function(v) ESP.names = v end)
+    VisTab:Toggle("Gun Drop ESP", false, function(v) ESP.gun = v end)
+    VisTab:Section("World")
+    VisTab:Toggle("Full Bright", false, function(v)
+        if v then
+            origLight = origLight or { Lighting.Brightness, Lighting.ClockTime, Lighting.FogEnd, Lighting.GlobalShadows, Lighting.Ambient }
+            Lighting.Brightness, Lighting.ClockTime, Lighting.FogEnd, Lighting.GlobalShadows = 2, 14, 1e6, false
+            Lighting.Ambient = Color3.fromRGB(190, 190, 190)
+        elseif origLight then
+            Lighting.Brightness, Lighting.ClockTime, Lighting.FogEnd, Lighting.GlobalShadows, Lighting.Ambient = table.unpack(origLight)
+        end
+    end)
+    onUnload(function()
+        folder:Destroy()
+        ESP.role, ESP.names, ESP.gun = false, false, false
+        if origLight then
+            Lighting.Brightness, Lighting.ClockTime, Lighting.FogEnd, Lighting.GlobalShadows, Lighting.Ambient = table.unpack(origLight)
+            origLight = nil
+        end
+    end)
+end
+
+----------------------------------------------------------------------
+-- RAW PORT: VISUAL PERFORMANCE
+-- Adapted to Viski's existing page system; all modified properties restore.
+----------------------------------------------------------------------
+do
+    local Perf = {
+        fps = false, lessLag = false, noShadows = false, frame = false, chroma = false,
+        originals = {}, quality = nil, meshDetail = nil, connection = nil,
+    }
+
+    local function rememberSet(instance, property, value)
+        if not instance or not instance.Parent then return end
+        local record = Perf.originals[instance]
+        if not record then record = {}; Perf.originals[instance] = record end
+        if record[property] == nil then
+            local ok, original = pcall(function() return instance[property] end)
+            if ok then record[property] = original end
+        end
+        pcall(function() instance[property] = value end)
+    end
+
+    local function isVisualEffect(instance)
+        return instance:IsA("ParticleEmitter") or instance:IsA("Trail")
+            or instance:IsA("Smoke") or instance:IsA("Fire")
+            or instance:IsA("Sparkles") or instance:IsA("Beam")
+            or instance:IsA("PointLight") or instance:IsA("SpotLight")
+            or instance:IsA("SurfaceLight")
+    end
+
+    local function restoreProperties()
+        for instance, properties in pairs(Perf.originals) do
+            if instance and instance.Parent then
+                for property, value in pairs(properties) do
+                    pcall(function() instance[property] = value end)
+                end
+            end
+        end
+        table.clear(Perf.originals)
+    end
+
+    local function performanceActive()
+        return Perf.fps or Perf.lessLag or Perf.noShadows or Perf.frame or Perf.chroma
+    end
+
+    local function applyPerformance(instance)
+        if not performanceActive() or not instance then return end
+        local reduceEffects = Perf.fps or Perf.lessLag or Perf.frame
+        local disableShadows = Perf.fps or Perf.lessLag or Perf.noShadows or Perf.frame
+        if disableShadows and instance:IsA("BasePart") then
+            rememberSet(instance, "CastShadow", false)
+        elseif reduceEffects and isVisualEffect(instance) then
+            rememberSet(instance, "Enabled", false)
+        elseif reduceEffects and (instance:IsA("ColorCorrectionEffect")
+            or instance:IsA("BloomEffect") or instance:IsA("BlurEffect")
+            or instance:IsA("SunRaysEffect") or instance:IsA("DepthOfFieldEffect")) then
+            rememberSet(instance, "Enabled", false)
+        end
+        if Perf.chroma and (instance:IsA("ColorCorrectionEffect") or instance:IsA("BloomEffect")
+            or instance:IsA("BlurEffect") or instance:IsA("SunRaysEffect")) then
+            local n = string.lower(instance.Name)
+            if n:find("chroma", 1, true) or n:find("chrom", 1, true) or n:find("aberr", 1, true) then
+                rememberSet(instance, "Enabled", false)
+            end
+        end
+    end
+
+    local function refreshPerformance()
+        restoreProperties()
+        if performanceActive() then
+            for _, instance in ipairs(Workspace:GetDescendants()) do
+                applyPerformance(instance)
+            end
+            if not Perf.connection then
+                Perf.connection = Workspace.DescendantAdded:Connect(function(instance)
+                    task.defer(applyPerformance, instance)
+                end)
+            end
+        elseif Perf.connection then
+            Perf.connection:Disconnect()
+            Perf.connection = nil
+        end
+
+        local lowQuality = Perf.fps or Perf.frame
+        pcall(function()
+            if lowQuality then
+                if Perf.quality == nil then
+                    Perf.quality = settings().Rendering.QualityLevel
+                    Perf.meshDetail = settings().Rendering.MeshPartDetailLevel
+                end
+                settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
+                settings().Rendering.MeshPartDetailLevel = Enum.MeshPartDetailLevel.Disabled
+            elseif Perf.quality ~= nil then
+                settings().Rendering.QualityLevel = Perf.quality
+                settings().Rendering.MeshPartDetailLevel = Perf.meshDetail
+                Perf.quality, Perf.meshDetail = nil, nil
+            end
+        end)
+    end
+
+    VisTab:Section("Performance")
+    VisTab:Toggle("FPS Boost", false, function(v) Perf.fps = v; refreshPerformance() end)
+    VisTab:Toggle("Less Lag", false, function(v) Perf.lessLag = v; refreshPerformance() end)
+    VisTab:Toggle("No Shadows", false, function(v) Perf.noShadows = v; refreshPerformance() end)
+    VisTab:Toggle("Frame Enhancement", false, function(v) Perf.frame = v; refreshPerformance() end)
+    VisTab:Toggle("Auto Remove Chroma Effects", false, function(v) Perf.chroma = v; refreshPerformance() end)
+    VisTab:Label("Local visual-performance controls. Original graphics settings are restored when disabled or unloaded.")
+
+    onUnload(function()
+        if Perf.connection then Perf.connection:Disconnect(); Perf.connection = nil end
+        restoreProperties()
+        pcall(function()
+            if Perf.quality ~= nil then
+                settings().Rendering.QualityLevel = Perf.quality
+                settings().Rendering.MeshPartDetailLevel = Perf.meshDetail
+            end
+        end)
+        Perf.quality, Perf.meshDetail = nil, nil
+    end)
+end
+
+----------------------------------------------------------------------------
+-- TAB: AVATAR (RAW feature port: local Korblox / Headless cosmetics)
+----------------------------------------------------------------------
+local AvatarTab = NewTab("Avatar", "🧍")
+do
+    local KORBLOX_RIGHT_LEG = 139607718
+    local KORBLOX_PARTS = {
+        RightFoot = { mesh = "rbxassetid://902942089", transparency = 1 },
+        RightLowerLeg = { mesh = "rbxassetid://902942093", transparency = 1 },
+        RightUpperLeg = { mesh = "rbxassetid://902942096", texture = "rbxassetid://902843398", transparency = 0 },
+    }
+    local state = { korblox = false, headless = false, originals = setmetatable({}, {__mode="k"}), head = setmetatable({}, {__mode="k"}), applying = setmetatable({}, {__mode="k"}) }
+    local function humanoidOf(char) return char and char:FindFirstChildWhichIsA("Humanoid") end
+    local function applyHeadless(char)
+        if not state.headless then return end
+        local head = char and char:FindFirstChild("Head")
+        if not (head and head:IsA("BasePart")) then return end
+        local old = state.head[head]
+        if not old then
+            old = { transparency = head.LocalTransparencyModifier, decals = {} }
+            state.head[head] = old
+            for _, d in ipairs(head:GetDescendants()) do
+                if d:IsA("Decal") or d:IsA("Texture") then old.decals[d] = d.Transparency end
+            end
+        end
+        head.LocalTransparencyModifier = 1
+        for d in pairs(old.decals) do if d and d.Parent then d.Transparency = 1 end end
+        local face = head:FindFirstChildWhichIsA("Decal")
+        if face and old.decals[face] == nil then old.decals[face] = face.Transparency; face.Transparency = 1 end
+    end
+    local function restoreHeadless(char)
+        local head = char and char:FindFirstChild("Head")
+        local old = head and state.head[head]
+        if not old then return end
+        if head.Parent then head.LocalTransparencyModifier = old.transparency end
+        for d, transparency in pairs(old.decals) do if d and d.Parent then d.Transparency = transparency end end
+        state.head[head] = nil
+    end
+    local function applyKorbloxMesh(char)
+        if not (state.korblox and char) then return end
+        for name, look in pairs(KORBLOX_PARTS) do
+            local part = char:FindFirstChild(name)
+            if part and part:IsA("MeshPart") then
+                local old = state.originals[part]
+                if not old then old = { mesh=part.MeshId, texture=part.TextureID, transparency=part.Transparency }; state.originals[part] = old end
+                pcall(function() part.MeshId = look.mesh; if look.texture then part.TextureID = look.texture end; part.Transparency = look.transparency end)
+            end
+        end
+    end
+    local function restoreKorbloxMesh(char)
+        if not char then return end
+        for _, part in ipairs(char:GetDescendants()) do
+            local old = state.originals[part]
+            if old and part:IsA("MeshPart") then
+                pcall(function() part.MeshId, part.TextureID, part.Transparency = old.mesh, old.texture, old.transparency end)
+                state.originals[part] = nil
+            end
+        end
+    end
+    local function applyKorblox(char)
+        if not state.korblox then return end
+        local hum = humanoidOf(char)
+        if not (hum and hum.RigType == Enum.HumanoidRigType.R15) or state.applying[char] then return end
+        local ok, desc = pcall(function() return hum:GetAppliedDescription() end)
+        if ok and desc then
+            if state.applying[char] == nil then state.applying[char] = desc.RightLeg end
+            if desc.RightLeg ~= KORBLOX_RIGHT_LEG then
+                desc.RightLeg = KORBLOX_RIGHT_LEG
+                pcall(function() hum:ApplyDescription(desc) end)
+            end
+        end
+        applyKorbloxMesh(char)
+    end
+    local function restoreKorblox(char)
+        local hum = humanoidOf(char)
+        local oldLeg = char and state.applying[char]
+        if hum and oldLeg ~= nil then
+            local ok, desc = pcall(function() return hum:GetAppliedDescription() end)
+            if ok and desc then desc.RightLeg = oldLeg; pcall(function() hum:ApplyDescription(desc) end) end
+        end
+        if char then state.applying[char] = nil end
+        restoreKorbloxMesh(char)
+    end
+    local function applyAll(char)
+        if state.korblox then applyKorblox(char) end
+        if state.headless then applyHeadless(char) end
+    end
+    AvatarTab:Section("RAW • Avatar Cosmetics")
+    AvatarTab:Toggle("Permanent Korblox (R15)", false, function(v)
+        state.korblox = v == true
+        local char = LP.Character
+        if state.korblox then applyKorblox(char) else restoreKorblox(char) end
+    end)
+    AvatarTab:Toggle("Permanent Headless", false, function(v)
+        state.headless = v == true
+        local char = LP.Character
+        if state.headless then applyHeadless(char) else restoreHeadless(char) end
+    end)
+    AvatarTab:Section("FE Animations (R15)")
+    local FE = { enabled = false, preset = "Default", originals = {}, animate = nil }
+    local FE_PRESETS = {
+        ["Default"] = nil,
+        ["Vampire"] = { idle1 = 1083445855, idle2 = 1083450166, walk = 1083473930, run = 1083462077, jump = 1083455352, climb = 1083439238, fall = 1083443587 },
+        ["Hero"] = { idle1 = 616111295, idle2 = 616113536, walk = 616122287, run = 616117076, jump = 616115533, climb = 616104706, fall = 616108001 },
+        ["Zombie Classic"] = { idle1 = 616158929, idle2 = 616160636, walk = 616168032, run = 616163682, jump = 616161997, climb = 616156119, fall = 616157476 },
+        ["Mage"] = { idle1 = 707742142, idle2 = 707855907, walk = 707897309, run = 707861613, jump = 707853694, climb = 707826056, fall = 707829716 },
+        ["Ghost"] = { idle1 = 616006778, idle2 = 616008087, walk = 616010382, run = 616013216, jump = 616008936, climb = 616003713, fall = 616005863 },
+    }
+    local function applyFE(char)
+        if not char then return end
+        local animate = char:FindFirstChild("Animate")
+        if not animate then return end
+        FE.animate = animate
+        if not FE.enabled or FE.preset == "Default" then
+            for obj, old in pairs(FE.originals) do if obj and obj.Parent then pcall(function() obj.AnimationId = old end) end end
+            table.clear(FE.originals)
+            return
+        end
+        local map = FE_PRESETS[FE.preset]
+        if not map then return end
+        local keys = {
+            idle = { { "Animation1", "idle1" }, { "Animation2", "idle2" } },
+            walk = { { "WalkAnim", "walk" } }, run = { { "RunAnim", "run" } },
+            jump = { { "JumpAnim", "jump" } }, climb = { { "ClimbAnim", "climb" } }, fall = { { "FallAnim", "fall" } },
+        }
+        for folderName, entries in pairs(keys) do
+            local folder = animate:FindFirstChild(folderName)
+            if folder then
+                for _, entry in ipairs(entries) do
+                    local anim = folder:FindFirstChild(entry[1]) or folder:FindFirstChild(entry[2])
+                    local id = map[entry[2]]
+                    if anim and anim:IsA("Animation") and id then
+                        if FE.originals[anim] == nil then FE.originals[anim] = anim.AnimationId end
+                        anim.AnimationId = "rbxassetid://" .. tostring(id)
+                    end
+                end
+            end
+        end
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        if hum then pcall(function() hum:ChangeState(Enum.HumanoidStateType.Landed) end) end
+    end
+    AvatarTab:Toggle("Enable FE Animation Preset", false, function(v) FE.enabled = v; applyFE(LP.Character) end)
+    AvatarTab:Selector("FE Animation Preset", { "Default", "Vampire", "Hero", "Zombie Classic", "Mage", "Ghost" }, "Default", function(v) FE.preset = v; if FE.enabled then applyFE(LP.Character) end end)
+    AvatarTab:Label("Animation IDs are applied locally to the R15 Animate script. FE replication depends on Roblox and the current experience; it is not guaranteed.")
+    AvatarTab:Label("Client-side appearance only. Korblox requires R15; changes are restored when disabled or unloaded.")
+    bind(LP.CharacterAdded, function(char) task.wait(.8); if Viski.alive then applyAll(char); if FE.enabled then applyFE(char) end end end)
+    bind(LP.CharacterAppearanceLoaded, function(char) task.wait(.25); if Viski.alive then applyAll(char); if FE.enabled then applyFE(char) end end end)
+    local refreshAt = 0
+    bind(RunService.Heartbeat, function()
+        if not (state.korblox or state.headless) then return end
+        if os.clock() < refreshAt then return end
+        refreshAt = os.clock() + .5
+        local char = LP.Character
+        if state.korblox then applyKorbloxMesh(char) end
+        if state.headless then applyHeadless(char) end
+    end)
+    onUnload(function()
+        state.korblox, state.headless = false, false
+        FE.enabled = false; FE.preset = "Default"; applyFE(LP.Character)
+        local char = LP.Character
+        restoreKorblox(char); restoreHeadless(char)
+    end)
+end
+
+----------------------------------------------------------------
+-- TAB: EMOTES
+----------------------------------------------------------------------
+local EmoTab = NewTab("Emotes", "🎭")
+do
+    local URL = "https://raw.githubusercontent.com/7yd7/sniper-Emote/refs/heads/test/EmoteSniper.json"
+    local CACHE = SAVE_DIR .. "/emotes_cache.json"
+    local Emo = { catalog = {}, filtered = {}, page = 1, perPage = 24, cards = {}, query = "", favOnly = false,
+        loop = S.loop, walk = S.walk, speed = S.speed, gen = 0, playingId = nil, loaded = false, fav = {} }
+    for _, f in ipairs(S.favorites) do if type(f) == "table" and f.id then Emo.fav[f.id] = f.name end end
+
+    local function parseId(v)
+        local n = tonumber(v)
+        if n and n > 0 and n == math.floor(n) then return n end
+        if type(v) == "string" then
+            local d = v:match("^%s*(%d+)%s*$") or v:match("rbxassetid://(%d+)") or v:match("[?&]id=(%d+)") or v:match("catalog/(%d+)")
+            return d and tonumber(d)
+        end
+    end
+    local function idText(id) return string.format("%.0f", id) end
+
+    -- ---------- playback ----------
+    local function disposeTrack()
+        Emo.gen += 1
+        if Emo.endConn then Emo.endConn:Disconnect(); Emo.endConn = nil end
+        local tr, an = Emo.track, Emo.anim
+        Emo.track, Emo.anim, Emo.char = nil, nil, nil
+        if tr then pcall(function() tr:Stop(0); tr:Destroy() end) end
+        if an then pcall(function() an:Destroy() end) end
+    end
+    local nowLbl, setPlaying
+    local function setStatus(t) if nowLbl then nowLbl:Set(t) end end
+    local function stopEmote(msg)
+        disposeTrack()
+        Emo.playingId = nil
+        if setPlaying then setPlaying(nil) end
+        setStatus(msg or "Nothing playing")
+    end
+    local resolved = {}
+    local function resolve(id)
+        if resolved[id] then return resolved[id] end
+        local ok, objs = pcall(function() return game:GetObjects("rbxassetid://" .. idText(id)) end)
+        if not ok or type(objs) ~= "table" then return nil end
+        local found
+        pcall(function()
+            for _, root in ipairs(objs) do
+                if root:IsA("Animation") then found = parseId(root.AnimationId) end
+                if not found then
+                    for i, o in ipairs(root:GetDescendants()) do
+                        if i > 3000 then break end
+                        if o:IsA("Animation") then found = parseId(o.AnimationId); if found then break end end
+                    end
+                end
+                if found then break end
+            end
+        end)
+        for _, r in ipairs(objs) do pcall(function() r:Destroy() end) end
+        if found then resolved[id] = found end
+        return found
+    end
+    local function play(item, direct)
+        -- Normalize and validate the ID once. Never pass an empty/non-numeric
+        -- value to Roblox's emote API or to Animation.AnimationId.
+        local requestedId = item and parseId(item.id)
+        if not requestedId then Notify("Pick an emote or enter a valid ID", 2.5, C.redHi) return end
+        requestedId = tonumber(requestedId)
+        if not requestedId or requestedId <= 0 or requestedId ~= math.floor(requestedId) then
+            Notify("Pick an emote or enter a valid ID", 2.5, C.redHi)
+            return
+        end
+        local requestedIdText = string.format("%.0f", requestedId)
+        disposeTrack()
+        local ticket = Emo.gen
+        local char = LP.Character
+        if not char then setStatus("Waiting for your character…") return end
+        Emo.playingId = item.id
+        if setPlaying then setPlaying(item.id) end
+        setStatus("Loading <b>" .. item.name .. "</b>…")
+        task.spawn(function()
+            local track, anim
+            local function current() return Viski.alive and Emo.gen == ticket and LP.Character == char end
+            local ok, err = pcall(function()
+                local hum = char:FindFirstChildOfClass("Humanoid") or char:WaitForChild("Humanoid", 8)
+                if not current() then return end
+                if not hum or hum.Health <= 0 then error("Character is not ready") end
+                if hum.RigType ~= Enum.HumanoidRigType.R15 then error("R15 character required") end
+                -- Prefer Roblox's native emote path first. When the experience
+                -- permits the emote, this is the best-supported route for normal
+                -- character animation replication to other players.
+                local nativeOK, nativeTrack = pcall(function()
+                    return hum:PlayEmoteAndGetAnimTrackById(requestedIdText)
+                end)
+                if nativeOK and typeof(nativeTrack) == "Instance" and nativeTrack:IsA("AnimationTrack") then
+                    track = nativeTrack
+                end
+                if not track then
+                    -- Custom/catalog animation fallback. This can replicate only
+                    -- when Roblox created the character Animator on the server
+                    -- and the animation is permitted for this experience.
+                    local animator = hum:FindFirstChildOfClass("Animator") or hum:WaitForChild("Animator", 8)
+                    if not animator or animator.Parent ~= hum then error("Server character Animator is not ready") end
+                    local animId = direct and requestedId or resolve(requestedId)
+                    -- A catalog lookup may fail; use the already validated
+                    -- requested ID rather than ever constructing an empty URI.
+                    animId = parseId(animId) or requestedId
+                    if not current() then return end
+                    anim = Instance.new("Animation")
+                    anim.AnimationId = "rbxassetid://" .. string.format("%.0f", animId)
+                    if anim.AnimationId == "" or not anim.AnimationId:match("^rbxassetid://%d+$") then
+                        error("Invalid animation asset ID")
+                    end
+                    track = animator:LoadAnimation(anim)
+                end
+                if not current() then return end
+                track.Priority = Enum.AnimationPriority.Action
+                track.Looped = Emo.loop
+                if not track.IsPlaying then track:Play(0.1, 1, Emo.speed) else track:AdjustSpeed(Emo.speed) end
+                Emo.track, Emo.anim, Emo.char = track, anim, char
+                Emo.endConn = track.Ended:Connect(function() if Emo.track == track and current() then stopEmote("Finished <b>" .. item.name .. "</b>") end end)
+                local dl = os.clock() + 8
+                while current() and Emo.track == track and track.Length <= 0 and os.clock() < dl do task.wait(0.1) end
+                if not current() or Emo.track ~= track then return end
+                if track.Length <= 0 then error("Animation did not load (restricted or deleted)") end
+                setStatus("Playing <b>" .. item.name .. "</b>")
+            end)
+            if not current() then
+                if Emo.track ~= track then
+                    if track then pcall(function() track:Stop(0); track:Destroy() end) end
+                    if anim then pcall(function() anim:Destroy() end) end
+                end
+                return
+            end
+            if not ok then
+                stopEmote("Cannot play this emote")
+                Notify(tostring(err), 3.5, C.redHi)
+            end
+        end)
+    end
+    bind(RunService.Heartbeat, function()
+        if not Emo.track then return end
+        local hum = Emo.char and Emo.char:FindFirstChildOfClass("Humanoid")
+        if LP.Character ~= Emo.char or not hum or hum.Health <= 0 then stopEmote() return end
+        if not Emo.walk and hum.MoveDirection.Magnitude > 0.05 then stopEmote("Stopped on movement") end
+    end)
+    bind(LP.CharacterAdded, function() stopEmote() end)
+
+    -- ---------- UI ----------
+    local searchRow = EmoTab:Row(38)
+    local search = Box(searchRow, { PlaceholderText = "🔍  Search emotes…", Position = UDim2.fromOffset(12, 0),
+        Size = UDim2.new(1, -24, 1, 0), ZIndex = 6 }, 14)
+
+    -- option checkboxes: bottom-right of the search box
+    local optRow = New("Frame", { Parent = EmoTab.Scroll, Size = UDim2.new(1, -4, 0, 26), BackgroundTransparency = 1, ZIndex = 5 })
+    New("UIListLayout", { Parent = optRow, FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Right,
+        VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder })
+    local filterAndRender
+    MiniCheck(optRow, "Loop", Emo.loop, function(v)
+        Emo.loop = v; S.loop = v; Save()
+        if Emo.track then Emo.track.Looped = v end
+    end, 1)
+    MiniCheck(optRow, "Move While Playing", Emo.walk, function(v) Emo.walk = v; S.walk = v; Save() end, 2)
+    MiniCheck(optRow, "Favorites Only", false, function(v) Emo.favOnly = v; Emo.page = 1; filterAndRender() end, 3)
+
+    EmoTab:Slider("Emote Speed", 0.25, 3, Emo.speed, 0.05, function(v)
+        Emo.speed = v; S.speed = v; Save()
+        if Emo.track then pcall(function() Emo.track:AdjustSpeed(v) end) end
+    end, function(v) return string.format("%.2fx", v) end)
+
+    -- now playing + stop
+    local npRow = EmoTab:Row(38)
+    nowLbl = (function()
+        local l = Txt(npRow, { Text = "Nothing playing", Position = UDim2.fromOffset(12, 0), Size = UDim2.new(1, -100, 1, 0), RichText = true,
+            TextColor3 = C.dim, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 6 }, 13)
+        return { Set = function(_, t) l.Text = t end }
+    end)()
+    local stopB = New("TextButton", { Parent = npRow, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0),
+        Size = UDim2.fromOffset(74, 26), BackgroundColor3 = C.red, Text = "■ Stop", Font = Enum.Font.GothamBold, TextSize = 13,
+        TextColor3 = C.snow, AutoButtonColor = false, ZIndex = 7 })
+    Corner(stopB, 8); pressFx(stopB)
+    stopB.MouseButton1Click:Connect(function() stopEmote("Stopped") end)
+    local origSet = nowLbl.Set
+    nowLbl.Set = function(self, t) origSet(self, t) end
+
+    -- nav row
+    local navRow = New("Frame", { Parent = EmoTab.Scroll, Size = UDim2.new(1, -4, 0, 30), BackgroundTransparency = 1, ZIndex = 5 })
+    local pageLbl = Txt(navRow, { Text = "Loading emotes…", Size = UDim2.new(1, -90, 1, 0), TextColor3 = C.dim, ZIndex = 6, RichText = true }, 12)
+    local function navBtn(text, x)
+        local b = New("TextButton", { Parent = navRow, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, x, 0.5, 0),
+            Size = UDim2.fromOffset(38, 26), BackgroundColor3 = C.greenDk, Text = text, Font = Enum.Font.GothamBlack, TextSize = 16,
+            TextColor3 = C.snow, AutoButtonColor = false, ZIndex = 6 })
+        Corner(b, 8); pressFx(b)
+        b.MouseEnter:Connect(function() tw(b, { BackgroundColor3 = C.green }, 0.1) end)
+        b.MouseLeave:Connect(function() tw(b, { BackgroundColor3 = C.greenDk }, 0.15) end)
+        return b
+    end
+    local prevB, nextB = navBtn("‹", -46), navBtn("›", -4)
+
+    -- grid
+    local Grid = New("Frame", { Parent = EmoTab.Scroll, Size = UDim2.new(1, -4, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundTransparency = 1, ZIndex = 5 })
+    local gl = New("UIGridLayout", { Parent = Grid, CellPadding = UDim2.fromOffset(8, 8), CellSize = UDim2.fromOffset(110, 146),
+        SortOrder = Enum.SortOrder.LayoutOrder, HorizontalAlignment = Enum.HorizontalAlignment.Center })
+
+    -- custom ID
+    EmoTab:Section("Custom Emote ID")
+    local idRow = EmoTab:Row(38)
+    local idBox = Box(idRow, { PlaceholderText = "Paste an emote / animation ID…", Position = UDim2.fromOffset(12, 0),
+        Size = UDim2.new(1, -100, 1, 0), ZIndex = 6 }, 13)
+    local idPlay = New("TextButton", { Parent = idRow, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0),
+        Size = UDim2.fromOffset(74, 26), BackgroundColor3 = C.green, Text = "▶ Play", Font = Enum.Font.GothamBold, TextSize = 13,
+        TextColor3 = C.snow, AutoButtonColor = false, ZIndex = 7 })
+    Corner(idPlay, 8); pressFx(idPlay)
+    idPlay.MouseButton1Click:Connect(function()
+        local id = parseId(idBox.Text)
+        if not id then Notify("That is not a valid ID", 2.5, C.redHi) return end
+        play({ id = id, name = "Custom " .. idText(id) }, false)
+    end)
+
+    -- cards
+    local function saveFavs()
+        local arr = {}
+        for id, name in pairs(Emo.fav) do arr[#arr + 1] = { id = id, name = name } end
+        S.favorites = arr; Save()
+    end
+    function setPlaying(id)
+        for cid, ref in pairs(Emo.cards) do
+            local on = (cid == id)
+            tw(ref.stroke, { Color = on and C.gold or C.line, Thickness = on and 2.6 or 1.2, Transparency = on and 0 or 0.4 }, 0.2)
+            tw(ref.badge, { BackgroundTransparency = on and 0 or 1, TextTransparency = on and 0 or 1 }, 0.2)
+        end
+    end
+    local function pulse(ref)
+        tw(ref.sc, { Scale = 0.92 }, 0.07)
+        task.delay(0.08, function()
+            if not ref.sc.Parent then return end
+            tw(ref.sc, { Scale = 1.07 }, 0.22, BACK)
+            task.delay(0.24, function() if ref.sc.Parent then tw(ref.sc, { Scale = 1 }, 0.2) end end)
+        end)
+        ref.flash.BackgroundTransparency = 0.35
+        tw(ref.flash, { BackgroundTransparency = 1 }, 0.55)
+    end
+    local function renderCards()
+        for _, c in ipairs(Grid:GetChildren()) do if c:IsA("GuiObject") then c:Destroy() end end
+        Emo.cards = {}
+        local avail = (EmoTab.Scroll.AbsoluteSize.X > 60) and (EmoTab.Scroll.AbsoluteSize.X - 14) or (S.width - 170)
+        local cols = math.max(2, math.floor((avail + 8) / 128))
+        local cw = math.floor((avail - (cols - 1) * 8) / cols)
+        gl.CellSize = UDim2.fromOffset(cw, cw + 38)
+        local pages = math.max(1, math.ceil(#Emo.filtered / Emo.perPage))
+        Emo.page = math.clamp(Emo.page, 1, pages)
+        pageLbl.Text = "Page <b>" .. Emo.page .. "</b> / " .. pages .. "   •   " .. #Emo.filtered .. " emotes"
+        local first = (Emo.page - 1) * Emo.perPage + 1
+        for i = first, math.min(first + Emo.perPage - 1, #Emo.filtered) do
+            local item = Emo.filtered[i]
+            local card = New("Frame", { Parent = Grid, BackgroundColor3 = C.card, BorderSizePixel = 0, LayoutOrder = i, ZIndex = 6 })
+            Corner(card, 10)
+            local stroke = Stroke(card, C.line, 1.2, 0.4)
+            local sc = New("UIScale", { Parent = card })
+            local img = New("ImageLabel", { Parent = card, Position = UDim2.fromOffset(6, 6), Size = UDim2.new(1, -12, 0, cw - 12),
+                BackgroundColor3 = C.bg, BorderSizePixel = 0, ScaleType = Enum.ScaleType.Fit, ZIndex = 7,
+                Image = "rbxthumb://type=Asset&id=" .. idText(item.id) .. "&w=150&h=150" })
+            Corner(img, 8)
+            local flash = New("Frame", { Parent = card, Size = UDim2.fromScale(1, 1), BackgroundColor3 = C.gold, BackgroundTransparency = 1,
+                BorderSizePixel = 0, ZIndex = 12 })
+            Corner(flash, 10)
+            local title = Txt(card, { Text = item.name, Position = UDim2.fromOffset(6, cw - 4), Size = UDim2.new(1, -12, 0, 34),
+                TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, TextXAlignment = Enum.TextXAlignment.Center,
+                TextTruncate = Enum.TextTruncate.AtEnd, Font = Enum.Font.GothamBold, ZIndex = 8 }, 11)
+            textReg[title] = nil; title.TextSize = scaled(11)
+            textReg[title] = 11
+            local badge = New("TextLabel", { Parent = card, Position = UDim2.fromOffset(8, 8), Size = UDim2.fromOffset(52, 16),
+                BackgroundColor3 = C.green, BackgroundTransparency = 1, TextTransparency = 1, Text = "▶ PLAYING", Font = Enum.Font.GothamBlack,
+                TextSize = 9, TextColor3 = C.snow, ZIndex = 10 })
+            Corner(badge, 8)
+            local click = New("TextButton", { Parent = card, Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "", ZIndex = 9 })
+            local star = New("TextButton", { Parent = card, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -8, 0, 8),
+                Size = UDim2.fromOffset(22, 22), BackgroundColor3 = C.bg, BackgroundTransparency = 0.25, Text = Emo.fav[item.id] and "★" or "☆",
+                TextColor3 = C.gold, TextSize = 15, Font = Enum.Font.GothamBlack, AutoButtonColor = false, ZIndex = 11 })
+            Corner(star, 11)
+            local starImg = Viski.Icon(star, "star", 14, Emo.fav[item.id] and C.gold or C.off)
+            local ref = { sc = sc, stroke = stroke, badge = badge, flash = flash }
+            Emo.cards[item.id] = ref
+            click.MouseEnter:Connect(function() tw(sc, { Scale = 1.04 }, 0.15, BACK); tw(card, { BackgroundColor3 = C.cardHover }, 0.12) end)
+            click.MouseLeave:Connect(function() tw(sc, { Scale = 1 }, 0.2); tw(card, { BackgroundColor3 = C.card }, 0.15) end)
+            click.MouseButton1Click:Connect(function() pulse(ref); play(item, false) end)
+            star.MouseButton1Click:Connect(function()
+                if Emo.fav[item.id] then Emo.fav[item.id] = nil; star.Text = "☆" else Emo.fav[item.id] = item.name; star.Text = "★" end
+                if starImg then star.Text = ""; starImg.ImageColor3 = Emo.fav[item.id] and C.gold or C.off end
+                tw(star, { Rotation = star.Rotation + 144 }, 0.35, BACK)
+                saveFavs()
+                if Emo.favOnly then task.delay(0.35, filterAndRender) end
+            end)
+            if Emo.playingId == item.id then
+                stroke.Color, stroke.Thickness, stroke.Transparency = C.gold, 2.6, 0
+                badge.BackgroundTransparency, badge.TextTransparency = 0, 0
+            end
+            -- pop-in animation
+            sc.Scale = 0.8
+            task.delay(((i - first) % 12) * 0.025, function() if sc.Parent then tw(sc, { Scale = 1 }, 0.35, BACK) end end)
+        end
+    end
+    function filterAndRender()
+        local words = {}
+        for w in Emo.query:lower():gmatch("%S+") do words[#words + 1] = w end
+        local src = Emo.catalog
+        if Emo.favOnly then
+            src = {}
+            for id, name in pairs(Emo.fav) do src[#src + 1] = { id = id, name = name } end
+            table.sort(src, function(a, b) return a.name:lower() < b.name:lower() end)
+        end
+        local out = {}
+        for _, it in ipairs(src) do
+            local hay = it.name:lower() .. " " .. idText(it.id)
+            local okAll = true
+            for _, w in ipairs(words) do if not hay:find(w, 1, true) then okAll = false; break end end
+            if okAll then out[#out + 1] = it end
+        end
+        Emo.filtered = out
+        renderCards()
+    end
+    local deb = 0
+    search:GetPropertyChangedSignal("Text"):Connect(function()
+        deb += 1
+        local my = deb
+        task.delay(0.3, function()
+            if my == deb then Emo.query = search.Text; Emo.page = 1; filterAndRender() end
+        end)
+    end)
+    prevB.MouseButton1Click:Connect(function() if Emo.page > 1 then Emo.page -= 1; renderCards() end end)
+    nextB.MouseButton1Click:Connect(function()
+        if Emo.page < math.ceil(#Emo.filtered / Emo.perPage) then Emo.page += 1; renderCards() end
+    end)
+    table.insert(Menu_Resized, function() if Emo.loaded then renderCards() end end)
+    EmoTab.OnOpen = function() if Emo.loaded then task.wait(0.05); renderCards() end end
+
+    -- catalog loading (with a disk cache fallback)
+    task.spawn(function()
+        local data
+        local ok, raw = pcall(function() return game:HttpGet(URL) end)
+        if ok and type(raw) == "string" then
+            local ok2, d = pcall(function() return HttpService:JSONDecode(raw) end)
+            if ok2 and type(d) == "table" then
+                data = d
+                pcall(function()
+                    if type(writefile) == "function" then
+                        if type(isfolder) == "function" and not isfolder(SAVE_DIR) and type(makefolder) == "function" then makefolder(SAVE_DIR) end
+                        writefile(CACHE, raw)
+                    end
+                end)
+            end
+        end
+        if not data then
+            pcall(function()
+                if type(isfile) == "function" and isfile(CACHE) then data = HttpService:JSONDecode(readfile(CACHE)) end
+            end)
+        end
+        local src = data and (type(data.data) == "table" and data.data or data)
+        local seen, items = {}, {}
+        if src then
+            for i, v in ipairs(src) do
+                if i > 60000 then break end
+                if type(v) == "table" then
+                    local id = parseId(v.id)
+                    if id and not seen[id] then
+                        seen[id] = true
+                        local name = type(v.name) == "string" and v.name:gsub("%c", " ") or ("Emote " .. idText(id))
+                        if #name == 0 or #name > 200 then name = "Emote " .. idText(id) end
+                        items[#items + 1] = { id = id, name = name }
+                    end
+                end
+            end
+        end
+        Emo.catalog = items
+        Emo.loaded = true
+        if #items == 0 then
+            pageLbl.Text = "Could not load the emote list. You can still use a custom ID below."
+        else
+            filterAndRender()
+        end
+    end)
+    -- pulsing outline on the playing card
+    bind(RunService.Heartbeat, function()
+        local id = Emo.playingId
+        local ref = id and Emo.cards[id]
+        if ref then ref.stroke.Transparency = 0.1 + (math.sin(os.clock() * 5) + 1) * 0.15 end
+    end)
+    onUnload(function() disposeTrack() end)
+end
+
+----------------------------------------------------------------------
+-- TAB: TROLL
+----------------------------------------------------------------------
+-- Keep the existing Emotes controls (Loop, Move While Playing,
+-- Favorites Only and Emote Speed) as the only emote settings.
+-- The separate FE preset controls from the earlier draft were removed to
+-- avoid duplicating or replacing the user's existing Emotes configuration.
+
+local TrollTab = NewTab("Troll", "😈")
+do
+    TrollTab:Section("Profile")
+    TrollTab:Toggle("Profile", false, function(v) Prof.enabled = v end)
+    TrollTab:Toggle("Hide Deads", S.hideDead, function(v) S.hideDead = v; Save() end)
+    TrollTab:Toggle("Show Names", S.profileNames, function(v) S.profileNames = v; Save() end)
+    TrollTab:Stepper("Profile Size", 24, 90, 4, S.profileSize, function(v) return v .. " px" end, function(v) S.profileSize = v; Save() end)
+    TrollTab:Label("Tap a player profile for icon controls: teleport, follow, spectate and close. Tap outside the popup to dismiss it. The eye control on-screen stops spectating.")
+    TrollTab:Section("Fling")
+    TrollTab:Toggle("Fling Menu", false, function(v) FlingUI.Set(v) end)
+    TrollTab:Slider("Fling Power", 4000, 30000, S.flingPower, 500, function(v) S.flingPower = v; Save() end)
+    TrollTab:Slider("Fling Duration", 1, 6, S.flingTime, 0.5, function(v) S.flingTime = v; Save() end, function(v) return v .. " s" end)
+    local touchFling = false
+    local touchConnections = {}
+    local touchDebounce = {}
+    local function clearTouchConnections()
+        for _, c in ipairs(touchConnections) do pcall(function() c:Disconnect() end) end
+        table.clear(touchConnections)
+        table.clear(touchDebounce)
+    end
+    local function hookTouchFling(character)
+        clearTouchConnections()
+        if not touchFling or not character then return end
+        for _, part in ipairs(character:GetDescendants()) do
+            if part:IsA("BasePart") then
+                touchConnections[#touchConnections + 1] = part.Touched:Connect(function(hit)
+                    if not touchFling or not hit then return end
+                    local model = hit:FindFirstAncestorOfClass("Model")
+                    local target = model and Players:GetPlayerFromCharacter(model)
+                    if not target or target == LP or touchDebounce[target] or Act.flinging then return end
+                    touchDebounce[target] = true
+                    Act.Fling(target)
+                    task.delay(math.max(1, S.flingTime), function() touchDebounce[target] = nil end)
+                end)
+            end
+        end
+    end
+    TrollTab:Toggle("Touch Fling", false, function(v)
+        touchFling = v
+        if v then hookTouchFling(LP.Character) else clearTouchConnections() end
+    end)
+    bind(LP.CharacterAdded, function(character) task.wait(0.4); hookTouchFling(character) end)
+    onUnload(clearTouchConnections)
+    TrollTab:Button("Stop Fling", function() Act.StopFling() end, C.redHi)
+
+    ------------------------------------------------------------------
+    -- FLING EXTRAS: targets • whitelist • loop • auto • touch fling button
+    ------------------------------------------------------------------
+    do
+        local WL = {}
+        for _, userId in ipairs(S.flingWL) do
+            if type(userId) == "number" then WL[userId] = true end
+        end
+        local FX = { sel = nil, loop = S.loopFling, autoSheriff = false, autoMurd = false, sheriffDelay = 6, murdDelay = 6, cancel = false }
+        local origFling = Act.Fling
+        Act.Fling = function(p)
+            if p and WL[p.UserId] then Notify(p.DisplayName .. " is whitelisted", 2, C.gold) return end
+            origFling(p)
+        end
+        local function setTouch(v)
+            touchFling = v
+            if v then hookTouchFling(LP.Character) else clearTouchConnections() end
+        end
+        local touchBind
+        touchBind = Viski.MakeBind("TF", Viski.BindPos.touch, function() setTouch(not touchFling); touchBind.SetActive(touchFling) end)
+        local function valid(p)
+            return p and p ~= LP and p.Parent and p.Character and p.Character:FindFirstChild("HumanoidRootPart") and not WL[p.UserId]
+        end
+        local function flingAndWait(p)
+            if not valid(p) then return end
+            Act.Fling(p)
+            local t0 = os.clock()
+            task.wait(0.1)
+            while Act.flinging and Viski.alive and os.clock() - t0 < 10 and not FX.cancel do task.wait(0.1) end
+        end
+        TrollTab:Section("Fling Targets")
+        TrollTab:Button("Fling Everyone", function()
+            task.spawn(function()
+                FX.cancel = false
+                for _, p in ipairs(Players:GetPlayers()) do
+                    if FX.cancel or not Viski.alive then break end
+                    flingAndWait(p)
+                end
+            end)
+        end, C.red)
+        TrollTab:Button("Fling Nearest", function()
+            local me = myHRP()
+            if not me then return end
+            local best, bd
+            for _, p in ipairs(Players:GetPlayers()) do
+                if valid(p) then
+                    local d = (p.Character.HumanoidRootPart.Position - me.Position).Magnitude
+                    if not bd or d < bd then best, bd = p, d end
+                end
+            end
+            if best then Act.Fling(best) else Notify("No one to fling", 2, C.redHi) end
+        end)
+        TrollTab:Button("Fling Murderer", function()
+            local m = Roles.Find("murderer")
+            if valid(m) then Act.Fling(m) else Notify("No murderer found", 2, C.redHi) end
+        end)
+        TrollTab:Button("Fling Sheriff", function()
+            local s = Roles.Find("sheriff") or Roles.Find("hero")
+            if valid(s) then Act.Fling(s) else Notify("No sheriff found", 2, C.redHi) end
+        end)
+        TrollTab:Button("Cancel Fling", function() FX.cancel = true; Act.StopFling() end, C.redHi)
+
+        TrollTab:Section("Selected Player & Whitelist")
+        local selLbl = TrollTab:Label("Selected: <b>None</b>")
+        local function selLabel()
+            selLbl:Set("Selected: <b>" .. (FX.sel and FX.sel.DisplayName or "None") .. "</b>" .. ((FX.sel and WL[FX.sel.UserId]) and "  (whitelisted)" or ""))
+        end
+        TrollTab:Button("Select Next Player", function()
+            local list = {}
+            for _, p in ipairs(Players:GetPlayers()) do if p ~= LP then list[#list + 1] = p end end
+            table.sort(list, function(a, b) return string.lower(a.Name) < string.lower(b.Name) end)
+            local idx = 0
+            for i, p in ipairs(list) do if p == FX.sel then idx = i end end
+            FX.sel = list[idx + 1]
+            selLabel()
+        end)
+        TrollTab:Button("Fling Selected", function()
+            if FX.sel then Act.Fling(FX.sel) else Notify("Select a player first", 2, C.redHi) end
+        end, C.red)
+        TrollTab:Button("Whitelist Selected", function()
+            if FX.sel then
+                if not WL[FX.sel.UserId] then
+                    WL[FX.sel.UserId] = true
+                    table.insert(S.flingWL, FX.sel.UserId)
+                    Save()
+                end
+                selLabel()
+                Notify("Whitelisted " .. FX.sel.DisplayName, 2, C.green)
+            end
+        end)
+        TrollTab:Button("Un-whitelist Selected", function()
+            if FX.sel then
+                WL[FX.sel.UserId] = nil
+                for i = #S.flingWL, 1, -1 do
+                    if S.flingWL[i] == FX.sel.UserId then table.remove(S.flingWL, i) end
+                end
+                Save()
+                selLabel()
+            end
+        end)
+        TrollTab:Button("Clear WL", function()
+            table.clear(WL)
+            table.clear(S.flingWL)
+            Save()
+            selLabel()
+            Notify("Whitelist cleared", 2)
+        end)
+
+        TrollTab:Section("Auto & Loop")
+        Viski.PToggle(TrollTab, "Loop Fling", FX.loop, function(v)
+            FX.loop, S.loopFling = v, v
+            Save()
+            if not v then FX.cancel = true; task.delay(0.3, function() FX.cancel = false end) end
+        end)
+        TrollTab:Label("Loop flings the selected player, or goes through everyone if nobody is selected.")
+        Viski.PToggle(TrollTab, "Auto Fling Sheriff", false, function(v) FX.autoSheriff = v end)
+        TrollTab:Slider("Auto Sheriff Delay", 1, 30, 6, 1, function(v) FX.sheriffDelay = v end, function(v) return v .. " s" end)
+        Viski.PToggle(TrollTab, "Auto Fling Murderer", false, function(v) FX.autoMurd = v end)
+        TrollTab:Slider("Auto Murderer Delay", 1, 30, 6, 1, function(v) FX.murdDelay = v end, function(v) return v .. " s" end)
+        Viski.BindUI(TrollTab, "Touch Fling", touchBind, 10)
+
+        task.spawn(function()
+            local idx = 0
+            while Viski.alive do
+                if FX.loop and not Act.flinging then
+                    if FX.sel then flingAndWait(FX.sel)
+                    else
+                        local list = Players:GetPlayers()
+                        idx = idx % math.max(#list, 1) + 1
+                        flingAndWait(list[idx])
+                    end
+                end
+                task.wait(0.25)
+            end
+        end)
+        task.spawn(function()
+            local lastS, lastM = 0, 0
+            while Viski.alive do
+                task.wait(0.5)
+                local now = os.clock()
+                if FX.autoSheriff and not Act.flinging and now - lastS >= FX.sheriffDelay then
+                    local s = Roles.Find("sheriff") or Roles.Find("hero")
+                    if valid(s) then lastS = now; Act.Fling(s) end
+                end
+                if FX.autoMurd and not Act.flinging and now - lastM >= FX.murdDelay then
+                    local m = Roles.Find("murderer")
+                    if valid(m) then lastM = now; Act.Fling(m) end
+                end
+            end
+        end)
+    end
+    TrollTab:Section("Spectate")
+    TrollTab:Button("Stop Spectating", function() Act.StopSpectate() end, C.greenDk)
+end
+
+----------------------------------------------------------------------
+-- TAB: SETTINGS
+----------------------------------------------------------------------
+local SetTab = NewTab("Settings", "⚙️")
+do
+    local vp = Cam().ViewportSize
+    local function resizeMain()
+        tw(Main, { Size = UDim2.fromOffset(S.width, S.height) }, 0.3, BACK)
+        task.delay(0.35, function()
+            if CurrentTab then movePill(CurrentTab, true) end
+            for _, f in ipairs(Menu_Resized) do pcall(f) end
+        end)
+        Save()
+    end
+    SetTab:Section("Menu Size")
+    SetTab:Stepper("Menu Width", 420, math.max(420, math.min(980, vp.X - 10)), 20, S.width, function(v) return v .. " px" end,
+        function(v) S.width = v; resizeMain() end)
+    SetTab:Stepper("Menu Height", 300, math.max(300, math.min(720, vp.Y - 20)), 20, S.height, function(v) return v .. " px" end,
+        function(v) S.height = v; resizeMain() end)
+    SetTab:Stepper("Text Size", 0.7, 1.5, 0.1, S.textScale, function(v) return math.floor(v * 100 + 0.5) .. "%" end,
+        function(v) S.textScale = v; applyTextScale(); Save() end)
+    SetTab:Section("Behavior")
+    SetTab:Selector("Menu Key", { "RightShift", "RightControl", "Insert", "Home", "Delete", "K" }, S.toggleKey,
+        function(v) S.toggleKey = v; Save(); Notify("Menu key: " .. v, 2) end)
+    SetTab:Toggle("Snowfall", S.snow, function(v) S.snow = v; Save() end)
+    SetTab:Toggle("Show Toggle Button", S.showToggleBtn, function(v)
+        S.showToggleBtn = v; Save()
+        if not Menu.open then
+            ToggleBtn.Visible = v
+            if v then tw(ToggleScale, { Scale = 1 }, 0.4, BACK) end
+        end
+    end)
+    SetTab:Toggle("Lock Config", S.lockConfig, function(v)
+        S.lockConfig = v
+        if v then
+            Notify("Config locked — changes are not saved", 2.5, C.gold)
+        else
+            Save()
+            Notify("Config unlocked and saved", 2, C.green)
+        end
+    end)
+    SetTab:Section("Menu")
+    SetTab:Button("Center Menu", function()
+        tw(Main, { Position = UDim2.fromScale(0.5, 0.5) }, 0.4, BACK)
+    end, C.greenDk)
+    SetTab:Button("Unload Viski Loader", function()
+        Notify("Viski Loader unloaded. Happy holidays!", 2)
+        task.wait(0.4)
+        Viski.Unload()
+    end, C.redHi)
+end
+
+
+----------------------------------------------------------------
+-- SKINS CATALOG (ported from RAW; visual-only local overrides)
+----------------------------------------------------------------
+local SkinsTab = NewTab("Inventory Changer", "🎨")
+local SkinAdapter = {
+    holder = SkinsTab.Holder,
+    scroll = SkinsTab.Scroll,
+    players = Players,
+    localPlayer = LP,
+    runService = RunService,
+    replicatedStorage = ReplicatedStorage,
+    workspace = Workspace,
+    C = {
+        accent = C.green, off = C.off, border = C.line,
+        surface = C.card, panel = C.cardHover,
+        text = C.text, dim = C.dim,
+    },
+    New = New,
+    corner = function(o, r) Corner(o, r or 10) end,
+    stroke = function(o, col, transparency) Stroke(o, col, 1, transparency or 0) end,
+    text = function(parent, value, size, position, wrapped)
+        local height = wrapped and 30 or 22
+        return Txt(parent, { Text = value, Position = position or UDim2.fromOffset(0, 0),
+            Size = UDim2.new(1, -8, 0, height), TextSize = size or 13,
+            TextWrapped = wrapped == true, TextColor3 = C.text, ZIndex = 6 }, size or 13)
+    end,
+    notify = function(message, duration) Notify(message, duration or 2, C.green) end,
+    persistence = { data = S, Save = Save },
+    bind = bind,
+    cleanup = onUnload,
+}
+genv.__ViskiSkinContext = SkinAdapter
+local __VISKI_SKINS_SOURCE = [====[
+local sharedEnv = (type(getgenv) == "function" and getgenv()) or _G
+local CTX = sharedEnv.__ViskiSkinContext
+if type(CTX) ~= "table" or not CTX.holder then return end
+
+local Players = CTX.players
+-- This skin module is compiled with loadstring, so it cannot see the loader's local UIS.
+-- Acquire UserInputService inside this chunk before connecting touch events.
+local UIS = game:GetService("UserInputService")
+local LocalPlayer = CTX.localPlayer
+local RunService = CTX.runService
+local ReplicatedStorage = CTX.replicatedStorage
+local Workspace = CTX.workspace
+local New = CTX.New
+local C = CTX.C
+local corner = CTX.corner
+local stroke = CTX.stroke
+local text = CTX.text
+local notify = CTX.notify
+local persistence = CTX.persistence
+local cleanup = CTX.cleanup or function() end
+
+local RARITIES = { "Common", "Uncommon", "Rare", "Legendary", "Godly", "Ancient", "Unique", "Chroma", "Vintage" }
+local RARITY_COLOR = {
+    Common = Color3.fromRGB(175, 178, 186),
+    Uncommon = Color3.fromRGB(72, 210, 118),
+    Rare = Color3.fromRGB(64, 140, 255),
+    Legendary = Color3.fromRGB(176, 86, 255),
+    Godly = Color3.fromRGB(255, 72, 96),
+    Ancient = Color3.fromRGB(255, 186, 64),
+    Unique = Color3.fromRGB(255, 92, 176),
+    Chroma = Color3.fromRGB(72, 255, 230),
+    Vintage = Color3.fromRGB(196, 148, 92),
+}
+
+local state = {
+    enabled = false,
+    keep = true,
+    kind = "Knife",
+    query = "",
+    rarity = nil,
+    inventoryOnly = false,
+    selectedKnife = nil,
+    selectedGun = nil,
+    catalog = { Knife = {}, Gun = {} },
+    cards = {},
+    templates = {},
+    meshLib = {},
+    applying = false,
+}
+
+pcall(function()
+    local saved = persistence and persistence.data and persistence.data.skins
+    if type(saved) == "table" then
+        state.enabled = saved.enabled == true
+        state.keep = saved.keep ~= false
+        state.kind = saved.kind == "Gun" and "Gun" or "Knife"
+        state.selectedKnife = saved.knife
+        state.selectedGun = saved.gun
+        if type(saved.meshes) == "table" then state.meshLib = saved.meshes end
+    end
+end)
+
+local function save()
+    if not (persistence and persistence.data) then return end
+    persistence.data.skins = {
+        enabled = state.enabled,
+        keep = state.keep,
+        kind = state.kind,
+        knife = state.selectedKnife,
+        gun = state.selectedGun,
+        meshes = state.meshLib,
+    }
+    if persistence.Save then pcall(persistence.Save) end
+end
+
+local JUNK_NAME = {
+    knifedisplay = true, gundisplay = true, display = true, handle = true, blade = true,
+    template = true, preview = true, camera = true, humanoid = true, part = true,
+    mesh = true, model = true, weapon = true, default = true, classic = true,
+}
+local MARKERS = { "Amerilaser", "Luger", "Seer", "Tides", "Pixel", "BattleAxe", "ChromaLuger", "Harvester", "Batwing" }
+
+local function normalizeRarity(value)
+    local textValue = tostring(value or "Common")
+    local lower = string.lower(textValue)
+    for _, name in ipairs(RARITIES) do
+        if string.lower(name) == lower then return name end
+    end
+    if string.find(lower, "chroma", 1, true) then return "Chroma" end
+    if string.find(lower, "godly", 1, true) then return "Godly" end
+    if string.find(lower, "ancient", 1, true) then return "Ancient" end
+    if string.find(lower, "unique", 1, true) then return "Unique" end
+    if string.find(lower, "legend", 1, true) then return "Legendary" end
+    if string.find(lower, "vintage", 1, true) or string.find(lower, "classic", 1, true) then return "Vintage" end
+    if string.find(lower, "uncommon", 1, true) then return "Uncommon" end
+    if string.find(lower, "rare", 1, true) then return "Rare" end
+    return "Common"
+end
+
+local function toImage(value)
+    if type(value) == "number" and value > 100 then return "rbxassetid://" .. tostring(value) end
+    if type(value) ~= "string" or value == "" then return "" end
+    if string.find(value, "rbxthumb://", 1, true) or string.find(value, "rbxassetid://", 1, true) then return value end
+    local id = string.match(value, "(%d%d%d%d%d+)")
+    if id then return "rbxassetid://" .. id end
+    return ""
+end
+local function raw(t, key)
+    if type(t) ~= "table" then return nil end
+    local ok, value = pcall(rawget, t, key)
+    return ok and value or nil
+end
+
+local function itemImage(data)
+    if type(data) ~= "table" then return "" end
+    for _, key in ipairs({ "Image", "ImageId", "ImageID", "Icon", "Thumbnail", "TextureId", "AssetId", "ItemImage", "Picture", "image", "IconImage", "InventoryImage", "ShopImage" }) do
+        local value = raw(data, key)
+        local img = toImage(value)
+        if img == "" and type(value) == "table" then
+            img = toImage(raw(value, "Image") or raw(value, "Id") or raw(value, "id") or raw(value, "Icon"))
+        end
+        if img ~= "" then return img end
+    end
+    local nested = raw(data, "Images") or raw(data, "Icons")
+    if type(nested) == "table" then
+        local img = toImage(raw(nested, "Shop") or raw(nested, "Inventory") or raw(nested, "Image") or raw(nested, "Icon"))
+        if img ~= "" then return img end
+    end
+    return ""
+end
+
+local function itemKind(data, key)
+    local typ = ""
+    if type(data) == "table" then
+        typ = string.lower(tostring(raw(data, "ItemType") or raw(data, "itemType") or raw(data, "Type") or raw(data, "WeaponType") or raw(data, "Class") or ""))
+    end
+    if typ == "pet" or typ == "box" or typ == "crate" or typ == "effect" or typ == "emote" or typ == "perk" or typ == "misc" or typ == "toy" then
+        return nil
+    end
+    if string.find(typ, "gun", 1, true) or typ == "ranged" then return "Gun" end
+    if string.find(typ, "knife", 1, true) or typ == "melee" then return "Knife" end
+    local n = string.lower(tostring((type(data) == "table" and (raw(data, "ItemName") or raw(data, "Name"))) or key or ""))
+    if n == "" then return nil end
+    if string.find(n, "knife", 1, true) or string.find(n, "blade", 1, true) or string.find(n, "axe", 1, true) or string.find(n, "sword", 1, true) or string.find(n, "scythe", 1, true) then
+        return "Knife"
+    end
+    if string.find(n, "gun", 1, true) or string.find(n, "luger", 1, true) or string.find(n, "revolver", 1, true) or string.find(n, "shot", 1, true) or string.find(n, "cannon", 1, true) or string.find(n, "pistol", 1, true) or string.find(n, "blaster", 1, true) then
+        if n == "amerilaser" or n == "laser" then return "Knife" end
+        return "Gun"
+    end
+    return nil
+end
+
+local function playerData()
+    local pd
+    pcall(function()
+        if type(getrenv) == "function" then
+            local g = getrenv()._G
+            pd = g and g.PlayerData
+        end
+    end)
+    return type(pd) == "table" and pd or nil
+end
+
+local function addItem(name, kind, rarity, image, displayName)
+    if type(name) ~= "string" or name == "" or name == "N/A" then return end
+    if JUNK_NAME[string.lower(name)] then return end
+    if #name < 2 or #name > 64 then return end
+    local list = state.catalog[kind]
+    if not list then return end
+    for _, item in ipairs(list) do
+        if item.name == name then
+            -- Keep the exact per-skin thumbnail; never replace it with a sibling variant.
+            if image and image ~= "" then item.image = image end
+            if displayName and displayName ~= "" then item.displayName = displayName end
+            if item.rarity == "Common" and rarity and rarity ~= "Common" then item.rarity = rarity end
+            return
+        end
+    end
+    if string.sub(string.lower(name), 1, 6) == "chroma" then rarity = "Chroma" end
+    list[#list + 1] = { name = name, displayName = displayName or name, kind = kind, rarity = rarity or "Common", image = image or "", meshId = "", textureId = "" }
+end
+
+local function harvestEntry(data, key)
+    if type(data) ~= "table" then return end
+    local name = raw(data, "ItemName") or raw(data, "itemName") or raw(data, "Name") or raw(data, "DisplayName") or (type(key) == "string" and key or nil)
+    local kind = itemKind(data, name)
+    local img = itemImage(data)
+    if not kind then
+        for _, list in pairs(state.catalog) do
+            for _, item in ipairs(list) do
+                if item.name == name then
+                    if img ~= "" and (item.image == "" or item.image == nil) then item.image = img end
+                    return
+                end
+            end
+        end
+        return
+    end
+    local rarity = normalizeRarity(raw(data, "Rarity") or raw(data, "rarity") or raw(data, "Tier"))
+    if string.sub(string.lower(name), 1, 6) == "chroma" then rarity = "Chroma" end
+    addItem(name, kind, rarity, img)
+    local meshId = toImage(raw(data, "MeshId") or raw(data, "MeshID") or raw(data, "meshId"))
+    local texId = toImage(raw(data, "TextureId") or raw(data, "TextureID") or raw(data, "textureId") or raw(data, "Texture"))
+    if meshId ~= "" or texId ~= "" then
+        local list = state.catalog[kind]
+        if list then
+            for _, item in ipairs(list) do
+                if item.name == name then
+                    if meshId ~= "" then item.meshId = meshId end
+                    if texId ~= "" then item.textureId = texId end
+                    break
+                end
+            end
+        end
+    end
+end
+
+local function isItemDictionary(t)
+    if type(t) ~= "table" then return false end
+    local hits = 0
+    for _, key in ipairs(MARKERS) do
+        if raw(t, key) ~= nil then hits += 1 end
+    end
+    return hits >= 2
+end
+
+local function harvestTable(t)
+    if type(t) ~= "table" then return end
+    pcall(function()
+        if isItemDictionary(t) then
+            for key, value in pairs(t) do harvestEntry(value, key) end
+            return
+        end
+        harvestEntry(t, nil)
+        for _, key in ipairs({ "Item", "Items", "Weapons", "Skins", "Database" }) do
+            local bucket = raw(t, key)
+            if type(bucket) == "table" then
+                for name, value in pairs(bucket) do harvestEntry(value, name) end
+            end
+        end
+    end)
+end
+
+local function compactName(value)
+    return string.lower((tostring(value or ""):gsub("[%s%p]", "")))
+end
+
+local function indexTemplates()
+    local function consider(inst)
+        if not inst or inst.Name == "" then return end
+        local n = inst.Name
+        if n == "KnifeDisplay" or n == "GunDisplay" or n == "Handle" or n == "Knife" or n == "Gun" then return end
+        if JUNK_NAME[string.lower(n)] then return end
+        local useful = inst:IsA("Tool") or inst:IsA("Model") or inst:IsA("MeshPart") or inst:FindFirstChildOfClass("SpecialMesh") or inst:FindFirstChild("Handle")
+        if useful and state.templates[n] == nil then state.templates[n] = inst end
+    end
+    for _, root in ipairs({ ReplicatedStorage, game:GetService("Lighting"), Workspace, game:GetService("StarterPack"), game:GetService("ReplicatedFirst") }) do
+        pcall(function()
+            for _, inst in ipairs(root:GetDescendants()) do consider(inst) end
+        end)
+    end
+    pcall(function()
+        if type(getnilinstances) ~= "function" then return end
+        for _, inst in ipairs(getnilinstances()) do consider(inst) end
+    end)
+end
+
+local function getTemplate(name)
+    if type(name) ~= "string" or name == "" then return nil end
+    local direct = state.templates[name]
+    if direct then return direct end
+    local want = compactName(name)
+    for n, inst in pairs(state.templates) do
+        if inst and compactName(n) == want then return inst end
+    end
+end
+
+local function pullEnvTables()
+    pcall(function()
+        if type(getrenv) == "function" then
+            local env = getrenv()
+            harvestTable(env)
+            if type(env) == "table" then harvestTable(env._G) harvestTable(env.shared) end
+        end
+    end)
+    pcall(function() harvestTable(sharedEnv and sharedEnv._G) end)
+    pcall(function()
+        if type(getsenv) ~= "function" or type(getscripts) ~= "function" then return end
+        for _, script in ipairs(getscripts()) do
+            local ok, env = pcall(getsenv, script)
+            if ok then harvestTable(env) end
+        end
+    end)
+    pcall(function()
+        for _, inst in ipairs(ReplicatedStorage:GetDescendants()) do
+            if inst:IsA("ModuleScript") then
+                local name = string.lower(inst.Name)
+                if name == "database" or name == "itemdata" or name == "items" or name == "weapondata" or name == "skindata" then
+                    local ok, mod = pcall(require, inst)
+                    if ok then harvestTable(mod) end
+                end
+            end
+        end
+    end)
+    pcall(function()
+        local dbFolder = ReplicatedStorage:FindFirstChild("Database")
+        if dbFolder then
+            for _, inst in ipairs(dbFolder:GetDescendants()) do
+                if inst:IsA("ModuleScript") then
+                    local ok, mod = pcall(require, inst)
+                    if ok then harvestTable(mod) end
+                end
+            end
+        end
+    end)
+    pcall(function()
+        local function invokeHarvest(obj, remote)
+            if not obj then return end
+            for _, key in ipairs({ false, "Item", "Items", "Weapons", "Database" }) do
+                pcall(function()
+                    local data
+                    if remote then
+                        data = key == false and obj:InvokeServer() or obj:InvokeServer(key)
+                    else
+                        data = key == false and obj:Invoke() or obj:Invoke(key)
+                    end
+                    harvestTable(data)
+                    if type(data) == "table" then harvestTable(raw(data, "Item") or raw(data, "Items")) end
+                end)
+            end
+        end
+        invokeHarvest(ReplicatedStorage:FindFirstChild("GetSyncData"), true)
+        invokeHarvest(ReplicatedStorage:FindFirstChild("GetSyncDataServer"), false)
+        invokeHarvest(ReplicatedStorage:FindFirstChild("GetDataServer"), false)
+    end)
+end
+
+local function pullGarbage()
+    if type(getgc) ~= "function" then return end
+    local ok, dumped = pcall(getgc, true)
+    if not ok or type(dumped) ~= "table" then return end
+    local scanned = 0
+    for _, object in pairs(dumped) do
+        scanned += 1
+        if scanned > 90000 then break end
+        if type(object) == "table" then
+            pcall(function()
+                if isItemDictionary(object) then
+                    harvestTable(object)
+                elseif type(raw(object, "ItemType")) == "string" or type(raw(object, "itemType")) == "string" then
+                    harvestEntry(object, raw(object, "ItemName") or raw(object, "Name"))
+                end
+            end)
+        end
+        if scanned % 4000 == 0 then task.wait() end
+    end
+end
+
+local function pullHttpFallback()
+    local raw
+    pcall(function()
+        raw = game:HttpGet("https://raw.githubusercontent.com/timez170/mm2-values/main/values.json")
+    end)
+    if type(raw) ~= "string" or raw == "" then return end
+    local HttpService = game:GetService("HttpService")
+    local ok, data = pcall(HttpService.JSONDecode, HttpService, raw)
+    local items = ok and type(data) == "table" and data.items
+    if type(items) ~= "table" then return end
+    for _, row in ipairs(items) do
+        if type(row) == "table" and type(row.name) == "string" then
+            local kind = itemKind({ ItemName = row.name, Rarity = row.category }, row.name) or "Knife"
+            local rarity = normalizeRarity(row.category)
+            if string.sub(string.lower(row.name), 1, 6) == "chroma" then rarity = "Chroma" end
+            addItem(row.name, kind, rarity, "")
+        end
+    end
+end
+
+local function pullGuiIcons()
+    local gui = LocalPlayer:FindFirstChild("PlayerGui")
+    if not gui then return end
+    local names = {}
+    for _, kind in ipairs({ "Knife", "Gun" }) do
+        for _, item in ipairs(state.catalog[kind]) do
+            names[string.lower(item.name)] = item
+            names[compactName(item.name)] = item
+        end
+    end
+    pcall(function()
+        for _, inst in ipairs(gui:GetDescendants()) do
+            if (inst:IsA("ImageLabel") or inst:IsA("ImageButton")) and inst.Image ~= "" then
+                local converted = toImage(inst.Image)
+                if converted ~= "" then
+                    local node = inst
+                    for _ = 1, 6 do
+                        if not node then break end
+                        for _, ch in ipairs(node:GetChildren()) do
+                            if ch:IsA("TextLabel") or ch:IsA("TextButton") then
+                                local item = names[string.lower(ch.Text or "")] or names[compactName(ch.Text)]
+                                if item and (item.image == "" or item.image == nil) then item.image = converted end
+                            end
+                        end
+                        node = node.Parent
+                    end
+                end
+            end
+        end
+    end)
+end
+
+local function rebuildCatalog()
+    state.catalog.Knife, state.catalog.Gun = {}, {}
+    state.templates = {}
+    pcall(function()
+        for k, v in pairs(MESH_DB) do
+            if type(v) == "table" then
+                addItem(k, v.kind or "Knife", v.rarity or "Godly", skinIcon(k))
+            end
+        end
+        for k, v in pairs(CATALOG_DB) do
+            if type(v) == "table" then
+                addItem(v.ItemName or k, v.ItemType or "Knife", v.Rarity or "Godly", v.Image or "")
+            end
+        end
+    end)
+    pcall(pullHttpFallback)
+    pcall(pullEnvTables)
+    pcall(pullGarbage)
+    pcall(pullGuiIcons)
+    pcall(indexTemplates)
+    local function sortList(list)
+        table.sort(list, function(a, b)
+            if a.rarity == b.rarity then return string.lower(a.name) < string.lower(b.name) end
+            return string.lower(a.name) < string.lower(b.name)
+        end)
+    end
+    sortList(state.catalog.Knife)
+    sortList(state.catalog.Gun)
+end
+
+local SKIN_TAG = "NoirSkin"
+
+local function getDisplayObj(char, slot)
+    if not char then return nil end
+    local ref = char:FindFirstChild("DisplayRef" .. slot)
+    if ref and ref:IsA("ObjectValue") and ref.Value and ref.Value.Parent then
+        return ref.Value
+    end
+    return char:FindFirstChild(slot .. "Display")
+end
+
+local function getAnchor(container)
+    if not container then return nil end
+    if container:IsA("Tool") then
+        local h = container:FindFirstChild("Handle")
+        if h and h:IsA("BasePart") then return h end
+    end
+    if container:IsA("BasePart") then return container end
+    local h = container:FindFirstChild("Handle", true)
+    if h and h:IsA("BasePart") then return h end
+    if container:IsA("Model") and container.PrimaryPart then return container.PrimaryPart end
+    return container:FindFirstChildWhichIsA("BasePart", true)
+end
+
+local function restoreSkin(container)
+    if not container then return end
+    local folder = container:FindFirstChild(SKIN_TAG)
+    if folder then folder:Destroy() end
+    local list = container:GetDescendants()
+    list[#list + 1] = container
+    for _, d in ipairs(list) do
+        local orig = d:GetAttribute("NoirOrigT")
+        if orig ~= nil then
+            pcall(function() d.Transparency = orig end)
+            d:SetAttribute("NoirOrigT", nil)
+        end
+    end
+    container:SetAttribute("NoirSkin", nil)
+end
+
+local function applySkinCore(container, srcObj)
+    local anchor = getAnchor(container)
+    if not (anchor and srcObj) then return false end
+    local ok, clone = pcall(function() return srcObj:Clone() end)
+    if not ok or not clone then return false end
+    for _, d in ipairs(clone:GetDescendants()) do
+        if d:IsA("LuaSourceContainer") or d:IsA("JointInstance") or d:IsA("WeldConstraint") or d:IsA("Humanoid") then
+            d:Destroy()
+        end
+    end
+    local parts = {}
+    if clone:IsA("BasePart") then parts[#parts + 1] = clone end
+    for _, d in ipairs(clone:GetDescendants()) do
+        if d:IsA("BasePart") then parts[#parts + 1] = d end
+    end
+    if #parts == 0 then
+        clone:Destroy()
+        return false
+    end
+    local ref = clone:IsA("Tool") and clone:FindFirstChild("Handle") or nil
+    if (not ref or not ref:IsA("BasePart")) and clone:IsA("Model") then ref = clone.PrimaryPart end
+    if not ref or not ref:IsA("BasePart") then ref = parts[1] end
+    local list = container:GetDescendants()
+    list[#list + 1] = container
+    for _, d in ipairs(list) do
+        if d:IsA("BasePart") or d:IsA("Decal") or d:IsA("Texture") then
+            if d:GetAttribute("NoirOrigT") == nil then d:SetAttribute("NoirOrigT", d.Transparency) end
+            pcall(function() d.Transparency = 1 end)
+        end
+    end
+    local folder = Instance.new("Folder")
+    folder.Name = SKIN_TAG
+    local refInv = ref.CFrame:Inverse()
+    local anchorCF = anchor.CFrame
+    for _, part in ipairs(parts) do
+        local rel = refInv * part.CFrame
+        part.Anchored = false
+        part.CanCollide = false
+        part.CanTouch = false
+        part.Massless = true
+        pcall(function() part.CanQuery = false end)
+        part.CFrame = anchorCF * rel
+        local w = Instance.new("Weld")
+        w.Part0 = anchor
+        w.Part1 = part
+        w.C0 = rel
+        w.Parent = part
+        part.Parent = folder
+    end
+    folder.Parent = container
+    if not clone:IsA("BasePart") then clone:Destroy() end
+    return true
+end
+
+local function equippedName(kind)
+    local pd = playerData()
+    if type(pd) ~= "table" then return nil end
+    local weapons = raw(pd, "Weapons") or raw(pd, "weapons")
+    local equipped = type(weapons) == "table" and (raw(weapons, "Equipped") or raw(weapons, "equipped"))
+    if type(equipped) == "table" then
+        if kind == "Gun" then return equipped.Gun or equipped.gun end
+        return equipped.Knife or equipped.knife
+    end
+    if kind == "Gun" then return pd.Gun or pd.EquippedGun end
+    return pd.Knife or pd.EquippedKnife
+end
+
+local function stashTemplate(name, inst)
+    if type(name) ~= "string" or name == "" or not inst then return end
+    if name == "Knife" or name == "Gun" or name == "KnifeDisplay" or name == "GunDisplay" or JUNK_NAME[string.lower(name)] then return end
+    if state.templates[name] then return end
+    local ok, cl = pcall(function() return inst:Clone() end)
+    if ok and cl then state.templates[name] = cl end
+end
+
+local function capturePlayers()
+    for _, plr in ipairs(Players:GetPlayers()) do
+        local char = plr.Character
+        if char then
+            for _, slot in ipairs({ "Knife", "Gun" }) do
+                local fromData = plr == LocalPlayer and equippedName(slot) or nil
+                local tool = char:FindFirstChild(slot)
+                if tool then
+                    local guess = tool:GetAttribute("ItemName") or tool:GetAttribute("SkinName") or fromData
+                    if guess and guess ~= slot then stashTemplate(guess, tool) end
+                end
+                local display = getDisplayObj(char, slot)
+                if display then
+                    local guess = display:GetAttribute("ItemName") or display:GetAttribute("SkinName") or fromData
+                    if guess then stashTemplate(guess, display) end
+                end
+            end
+        end
+    end
+end
+
+local function tryGetObjects(value)
+    local id = tostring(value or ""):match("(%d%d%d%d%d+)")
+    if not id then return nil end
+    local ok, objs = pcall(function()
+        return game:GetObjects("rbxassetid://" .. id)
+    end)
+    if not (ok and type(objs) == "table") then return nil end
+    for _, obj in ipairs(objs) do
+        if obj:IsA("Tool") or obj:IsA("Model") or obj:IsA("Accessory") or obj:IsA("BasePart") then return obj end
+        local inner = obj:FindFirstChildWhichIsA("Tool", true) or obj:FindFirstChildWhichIsA("Model", true) or obj:FindFirstChildWhichIsA("BasePart", true)
+        if inner then return inner end
+    end
+end
+
+local function stealViewport()
+    local gui = LocalPlayer:FindFirstChild("PlayerGui")
+    if not gui then return nil end
+    local best
+    pcall(function()
+        for _, v in ipairs(gui:GetDescendants()) do
+            if v:IsA("ViewportFrame") then
+                for _, d in ipairs(v:GetDescendants()) do
+                    if d:IsA("Model") or d:IsA("MeshPart") or (d:IsA("BasePart") and d:FindFirstChildOfClass("SpecialMesh")) then
+                        if d.Name ~= "WorldModel" and d.Name ~= "Camera" then best = d end
+                    end
+                end
+            end
+        end
+    end)
+    return best
+end
+
+local function clickNamed(name)
+    local gui = LocalPlayer:FindFirstChild("PlayerGui")
+    if not gui then return end
+    local want = string.lower(name)
+    pcall(function()
+        for _, v in ipairs(gui:GetDescendants()) do
+            if (v:IsA("TextLabel") or v:IsA("TextButton")) and string.lower(v.Text or "") == want then
+                local btn = v
+                for _ = 1, 6 do
+                    if not btn then break end
+                    if btn:IsA("GuiButton") then
+                        pcall(function() firesignal(btn.MouseButton1Click) end)
+                        pcall(function() firesignal(btn.Activated) end)
+                        return
+                    end
+                    btn = btn.Parent
+                end
+            end
+        end
+    end)
+end
+
+local MESH_DB = {
+    ["AmericaGun"] = { mesh = "rbxassetid://25298496", tex = "rbxassetid://164669251", sx = 1.5, sy = 1.5, sz = 1.5, kind = "Gun", name = "America", rarity = "Classic", itemid = 196751752, mk = "SpecialMesh", grip = {0,-0.65,-0.3,1,0,0,0,0,-1,0,1,0}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["AmericaSword"] = { mesh = "rbxassetid://262027449", tex = "rbxassetid://445805934", sx = 0.6, sy = 0.6, sz = 0.6, kind = "Knife", name = "Old Glory", rarity = "Godly", itemid = 473570051, mk = "SpecialMesh", grip = {0.054822,0.179559,1.24594,1,0,0,0,0,1,0,-1,0}, att = "CustomAttachment", acf = {0.0177259,0.0807257,-0.124788,0.999176,0.00772075,0.0398573,-0.0403774,0.0867157,0.995415,0.00422909,-0.996203,0.0869559}, snd = "rbxassetid://12222225", spd = 1.25 },
+    ["Amerilaser"] = { mesh = "rbxassetid://116657254", tex = "rbxassetid://445884341", sx = 0.7, sy = 0.7, sz = 0.7, kind = "Gun", name = "Amerilaser", rarity = "Godly", itemid = 446050753, mk = "SpecialMesh", grip = {0.054822,-0.366262,0.815063,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0.1,-0.270276,0.243827,1,0,0,0,0.207886,0.978153,0,-0.978153,0.207886}, snd = "rbxassetid://106018135", spd = 0.5 },
+    ["AuroraGun"] = { mesh = "rbxassetid://16070198638", tex = "rbxassetid://107873598804292", sx = 0.0469345, sy = 0.0469345, sz = 0.0469345, kind = "Gun", name = "Borealis", rarity = "Godly", itemid = 108635848059846, mk = "MeshPart", grip = {0,-0.217888,0.660378,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0,-0.2,0.0899086,1,0,0,0,0.642763,0.766065,0,-0.766065,0.642763} },
+    ["AuroraKnife"] = { mesh = "rbxassetid://16025287191", tex = "rbxassetid://97521579968070", sx = 0.0753198, sy = 0.0753198, sz = 0.0753198, kind = "Knife", name = "Australis", rarity = "Godly", itemid = 101343256002049, mk = "MeshPart", grip = {0,-1.19981,-0.104736,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["BattleAxe"] = { mesh = "rbxassetid://1084767698", tex = "rbxassetid://1084767901", sx = 0.55, sy = 0.55, sz = 0.555, kind = "Knife", name = "BattleAxe", rarity = "Godly", itemid = 1133237368, mk = "SpecialMesh", grip = {0.0177402,-0.713677,0.0700035,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["BattleAxe2"] = { mesh = "rbxassetid://2397016406", tex = "rbxassetid://2513526862", sx = 0.735696, sy = 0.735696, sz = 0.735696, kind = "Knife", name = "BattleAxe II", rarity = "Godly", itemid = 2513535503, mk = "MeshPart", grip = {0,-1.0273,0,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Bauble"] = { mesh = "rbxassetid://107813118898769", tex = "rbxassetid://137012201908941", sx = 0.0472855, sy = 0.0472855, sz = 0.0472855, kind = "Gun", name = "Bauble", rarity = "Godly", itemid = 84481559639371, mk = "MeshPart", grip = {0,-0.355123,0.703253,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["BaubleChroma"] = { mesh = "rbxassetid://107813118898769", tex = "rbxassetid://137012201908941", sx = 0.0470986, sy = 0.0470986, sz = 0.0470986, kind = "Gun", name = "Bauble", rarity = "Godly", itemid = 84481559639371, mk = "SpecialMesh", grip = {0,-0.345,0.660999,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0,-0.238636,0.107277,1,0,0,0,0.642763,0.766065,0,-0.766065,0.642763} },
+    ["BaubleKnife"] = { mesh = "rbxassetid://116508096109443", tex = "rbxassetid://135843404105980", sx = 0.0731184, sy = 0.0731184, sz = 0.0731184, kind = "Knife", name = "Ornament", rarity = "Godly", itemid = 111092946728824, mk = "MeshPart", grip = {0,-1.3,0,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["BaubleKnifeChroma"] = { mesh = "rbxassetid://116508096109443", tex = "rbxassetid://135843404105980", sx = 0.073257, sy = 0.073257, sz = 0.073257, kind = "Knife", name = "Ornament", rarity = "Godly", itemid = 111092946728824, mk = "SpecialMesh", grip = {0,-1.3,0,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Bioblade"] = { mesh = "rbxassetid://4662600017", tex = "rbxassetid://4751538400", sx = 0.0684207, sy = 0.0684207, sz = 0.0684207, kind = "Knife", name = "Bioblade", rarity = "Godly", itemid = 4751539262, mk = "MeshPart", grip = {0,-1.17,0.0699999,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Blaster"] = { mesh = "rbxassetid://92656610", tex = "rbxassetid://386269992", sx = 0.4, sy = 0.45, sz = 0.5, kind = "Gun", name = "Blaster", rarity = "Godly", itemid = 386277381, mk = "SpecialMesh", grip = {0,-0.418468,0.658007,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0.15,0.0549043,0.204904,1,0,0,0,0.173624,0.984812,0,-0.984812,0.173624} },
+    ["Blizzard"] = { mesh = "rbxassetid://77235373292363", tex = "rbxassetid://131115493735176", sx = 0.0429874, sy = 0.0429874, sz = 0.0429874, kind = "Gun", name = "Blizzard", rarity = "Godly", itemid = 88928894807422, mk = "MeshPart", grip = {0,-0.180945,0.489342,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0,-0.2,0.0899086,1,0,0,0,0.642763,0.766065,0,-0.766065,0.642763} },
+    ["BlizzardChroma"] = { mesh = "rbxassetid://77235373292363", tex = "rbxassetid://97280881789656", sx = 0.0433356, sy = 0.0433356, sz = 0.0433356, kind = "Gun", name = "Blizzard", rarity = "Godly", itemid = 88928894807422, mk = "SpecialMesh", grip = {0,-0.181,0.489,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0,-0.192723,0.0866371,1,0,0,0,0.642763,0.766065,0,-0.766065,0.642763} },
+    ["BloodKnife"] = { mesh = "rbxassetid://51682254", tex = "rbxassetid://51941734", sx = 0.5, sy = 0.5, sz = 0.3, kind = "Knife", name = "Blood", rarity = "Classic", itemid = 473573464, mk = "SpecialMesh", grip = {0,-0.127214,-0.9,1,0,0,0,0,-1,0,1,0}, att = "CustomAttachment", acf = {0.0034399,-0.203739,0.284567,0.997816,0.000875117,-0.0660461,-0.0657253,-0.0861623,-0.994111,-0.00656065,0.996281,-0.0859166} },
+    ["Bloom"] = { mesh = "rbxassetid://73266355643345", tex = "rbxassetid://103489229144925", sx = 0.074, sy = 0.074, sz = 0.074, kind = "Knife", name = "Bloom", rarity = "Godly", itemid = 128553215441980, mk = "MeshPart", grip = {0,-1.19981,-0.023262,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Blossom_G"] = { mesh = "rbxassetid://12322809632", tex = "rbxassetid://12322809917", sx = 0.0437653, sy = 0.0437653, sz = 0.0437653, kind = "Gun", name = "Blossom", rarity = "Godly", itemid = 12339377105, mk = "MeshPart", grip = {4.76837e-07,-0.313024,0.631208,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0,-0.2,0.0899086,1,0,0,0,0.642763,0.766065,0,-0.766065,0.642763} },
+    ["BlueCandy"] = { mesh = "rbxassetid://19040337", tex = "rbxassetid://131330386966411", sx = 1.1, sy = 1.4, sz = 1.1, kind = "Knife", name = "Blue Candy", rarity = "Unique", itemid = 1489495701, mk = "SpecialMesh", grip = {0.0770696,0.794289,0,-4.98295e-05,1.04494e-06,1,-0.0418635,-0.999123,-1.04494e-06,0.999123,-0.0418635,4.98891e-05}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["BlueHarvester"] = { mesh = "rbxassetid://7775027413", tex = "rbxassetid://8194214938", sx = 0.0507252, sy = 0.0507252, sz = 0.0507252, kind = "Gun", name = "Blue Harvester", rarity = "Unique", itemid = 8194219645, mk = "MeshPart", grip = {0,-0.510937,0.34054,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0.129903,2.22922e-06,0.075002,2.05636e-05,-0.5,-0.866025,1,-4.04856e-05,4.71192e-05,-5.86212e-05,-0.866025,0.5}, snd = "rbxassetid://7808472682", spd = 1.4, br = 0.00392157, bg = 0.352941, bb = 1, bw = 0.2 },
+    ["BlueSeer"] = { mesh = "rbxassetid://156092238", tex = "rbxassetid://3184062977", sx = 0.7, sy = 0.91, sz = 1, kind = "Knife", name = "Blue Seer", rarity = "Godly", itemid = 3184125087, mk = "SpecialMesh", grip = {0.061,-1,0.2,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["BlueSugar"] = { mesh = "rbxassetid://101086719", tex = "rbxassetid://126757843697598", sx = 0.5, sy = 0.5, sz = 0.5, kind = "Gun", name = "Blue Sugar", rarity = "Unique", itemid = 3215262120, mk = "SpecialMesh", grip = {-0.1,0.537018,0.851522,-1,0,0,0,-1,0,0,0,1}, att = "CustomAttachment", acf = {-0.0999983,0.282317,0.307193,-1,0,0,0,-0.0871315,-0.996197,0,-0.996197,0.0871315} },
+    ["BlueVampiresEdge"] = { mesh = "rbxassetid://5841895234", tex = "rbxassetid://116887066557099", sx = 0.067029, sy = 0.067029, sz = 0.067029, kind = "Knife", name = "Blue Vamp's Edge", rarity = "Unique", itemid = 6084854835, mk = "MeshPart", grip = {0.0177402,-1.31739,0.0700035,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Boneblade"] = { mesh = "rbxassetid://1857106669", tex = "rbxassetid://2514936637", sx = 0.721065, sy = 0.721065, sz = 0.721065, kind = "Knife", name = "Boneblade", rarity = "Godly", itemid = 2513505477, mk = "MeshPart", grip = {0,-1.06141,-0.044395,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["BonebladeChroma"] = { mesh = "rbxassetid://1857106669", tex = "rbxassetid://2513576265", sx = 0.73, sy = 0.73, sz = 0.73, kind = "Knife", name = "Boneblade", rarity = "Godly", itemid = 2513598419, mk = "SpecialMesh", grip = {0,-1,-0.1,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["BronzeCandy"] = { mesh = "rbxassetid://19040337", tex = "rbxassetid://122395366490499", sx = 1.1, sy = 1.4, sz = 1.1, kind = "Knife", name = "Bronze Candy", rarity = "Unique", itemid = 1520189487, mk = "SpecialMesh", grip = {0.0770696,0.794289,0,-4.98295e-05,1.04494e-06,1,-0.0418635,-0.999123,-1.04494e-06,0.999123,-0.0418635,4.98891e-05}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["BronzeHallow"] = { mesh = "rbxassetid://179155055", tex = "rbxassetid://71680119591069", sx = 0.57, sy = 0.57, sz = 0.57, kind = "Knife", name = "Bronze Hallow", rarity = "Unique", itemid = 2511342846, mk = "SpecialMesh", grip = {0,-0.953644,0.0308308,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["BronzeHarvester"] = { mesh = "rbxassetid://7775027413", tex = "rbxassetid://117093283533361", sx = 0.0507252, sy = 0.0507252, sz = 0.0507252, kind = "Gun", name = "Bronze Harvester", rarity = "Unique", itemid = 8194221072, mk = "MeshPart", grip = {0,-0.510937,0.34054,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0.129903,2.22922e-06,0.075002,2.05636e-05,-0.5,-0.866025,1,-4.04856e-05,4.71192e-05,-5.86212e-05,-0.866025,0.5}, snd = "rbxassetid://7808472682", spd = 1.4, br = 0.961959, bg = 0.42591, bb = 0, bw = 0.2 },
+    ["BronzeIceblaster"] = { mesh = "rbxassetid://6125828567", tex = "rbxassetid://6246948951", sx = 1, sy = 1, sz = 1, kind = "Gun", name = "Bronze Iceblaster", rarity = "Unique", itemid = 6404167442, mk = "MeshPart", grip = {-0.00846958,-0.700001,-0.546006,1,0,0,0,0,-1,0,1,0}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["BronzeIcebreaker"] = { mesh = "rbxassetid://6124173614", tex = "rbxassetid://6237991982", sx = 0.968497, sy = 0.968497, sz = 0.968497, kind = "Knife", name = "Bronze Icebreaker", rarity = "Unique", itemid = 6404127119, mk = "MeshPart", grip = {0,-0.95,0,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["BronzeSugar"] = { mesh = "rbxassetid://101086719", tex = "rbxassetid://134631320762313", sx = 0.5, sy = 0.5, sz = 0.5, kind = "Gun", name = "Bronze Sugar", rarity = "Unique", itemid = 3215261913, mk = "SpecialMesh", grip = {-0.1,0.537018,0.851522,-1,0,0,0,-1,0,0,0,1}, att = "CustomAttachment", acf = {-0.0999983,0.282317,0.307193,-1,0,0,0,-0.0871315,-0.996197,0,-0.996197,0.0871315} },
+    ["BronzeVampiresEdge"] = { mesh = "rbxassetid://5841895234", tex = "rbxassetid://124129066234254", sx = 0.067029, sy = 0.067029, sz = 0.067029, kind = "Knife", name = "Bronze Vamp's Edge", rarity = "Unique", itemid = 6084842077, mk = "MeshPart", grip = {0.0177402,-1.31739,0.0700035,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Candleflame"] = { mesh = "rbxassetid://7791364860", tex = "rbxassetid://7791364988", sx = 0.0667517, sy = 0.0667517, sz = 0.0667517, kind = "Knife", name = "Candleflame", rarity = "Godly", itemid = 7805833970, mk = "MeshPart", grip = {0,-1.37884,-0.128277,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["CandleflameChroma"] = { mesh = "rbxassetid://7791364860", tex = "rbxassetid://7806078587", sx = 0.065, sy = 0.065, sz = 0.065, kind = "Knife", name = "Candleflame", rarity = "Godly", itemid = 7806121918, mk = "SpecialMesh", grip = {0,-1.37884,-0.128277,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Candy"] = { mesh = "rbxassetid://19040337", tex = "rbxassetid://19040326", sx = 1.1, sy = 1.4, sz = 1.1, kind = "Knife", name = "Candy", rarity = "Godly", itemid = 332021011, mk = "SpecialMesh", grip = {0.0770696,0.794289,0,-4.98295e-05,1.04494e-06,1,-0.0418635,-0.999123,-1.04494e-06,0.999123,-0.0418635,4.98891e-05}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Celestial"] = { mesh = "rbxassetid://109711282082830", tex = "rbxassetid://79010754957272", sx = 0.0532974, sy = 0.0532974, sz = 0.0532974, kind = "Knife", name = "Celestial", rarity = "Ancient", itemid = 136673966529736, mk = "MeshPart", grip = {0,-0.0444214,0.238319,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Celestial_Bronze"] = { mesh = "rbxassetid://109711282082830", tex = "rbxassetid://124232719247901", sx = 0.0532974, sy = 0.0532974, sz = 0.0532974, kind = "Knife", name = "Bronze Celestial", rarity = "Unique", itemid = 119399643874968, mk = "MeshPart", grip = {0,-0.0444214,0.238319,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Celestial_Gold"] = { mesh = "rbxassetid://109711282082830", tex = "rbxassetid://129146338255815", sx = 0.0532974, sy = 0.0532974, sz = 0.0532974, kind = "Knife", name = "Gold Celestial", rarity = "Unique", itemid = 104229967982042, mk = "MeshPart", grip = {0,-0.0444214,0.238319,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Celestial_Red"] = { mesh = "rbxassetid://109711282082830", tex = "rbxassetid://84015112962151", sx = 0.0532974, sy = 0.0532974, sz = 0.0532974, kind = "Knife", name = "Red Celestial", rarity = "Unique", itemid = 119157529694972, mk = "MeshPart", grip = {0,-0.0444214,0.238319,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Celestial_Silver"] = { mesh = "rbxassetid://109711282082830", tex = "rbxassetid://118490445339878", sx = 0.0532974, sy = 0.0532974, sz = 0.0532974, kind = "Knife", name = "Silver Celestial", rarity = "Unique", itemid = 90241292303974, mk = "MeshPart", grip = {0,-0.0444214,0.238319,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Chill"] = { mesh = "rbxassetid://105329941", tex = "rbxassetid://105978218", sx = 0.5, sy = 0.5, sz = 0.5, kind = "Knife", name = "Chill", rarity = "Godly", itemid = 332022166, mk = "SpecialMesh", grip = {0,-0.9,0,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["ChromaDarkbringer"] = { mesh = "rbxassetid://4730813852", tex = "rbxassetid://4728494788", sx = 0.039, sy = 0.039, sz = 0.039, kind = "Gun", name = "Darkbringer", rarity = "Godly", itemid = 4751501078, mk = "SpecialMesh", grip = {-3.58615e-06,-0.606,0.7,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {5.49779e-15,-0.186602,0.123206,1,0,0,0,0.173624,0.984812,0,-0.984812,0.173624} },
+    ["ChromaLightbringer"] = { mesh = "rbxassetid://4730813852", tex = "rbxassetid://4728487789", sx = 0.039, sy = 0.039, sz = 0.039, kind = "Gun", name = "Lightbringer", rarity = "Godly", itemid = 4751500761, mk = "SpecialMesh", grip = {-3.58615e-06,-0.606,0.7,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {5.49779e-15,-0.186602,0.123206,1,0,0,0,0.173624,0.984812,0,-0.984812,0.173624} },
+    ["Clockwork"] = { mesh = "rbxassetid://352571495", tex = "rbxassetid://352570357", sx = 1.1, sy = 1.6, sz = 1.2, kind = "Knife", name = "Clockwork", rarity = "Godly", itemid = 473570519, mk = "SpecialMesh", grip = {8.74227e-09,-0.0120606,1.13687,-1,0,0,0,0,-1,0,-1,0}, att = "CustomAttachment", acf = {0.00150982,-0.126983,-0.154513,-0.998668,0.037272,0.035678,-0.0409772,-0.152762,-0.987413,-0.0313526,-0.98756,0.154086}, snd = "rbxassetid://12222225" },
+    ["Constellation"] = { mesh = "rbxassetid://124598402927958", tex = "rbxassetid://79010754957272", sx = 0.100662, sy = 0.100662, sz = 0.100662, kind = "Gun", name = "Constellation", rarity = "Godly", itemid = 114197436469014, mk = "MeshPart", grip = {0,-0.355123,0.703253,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0,-0.2,0.0899086,1,0,0,0,0.642763,0.766065,0,-0.766065,0.642763} },
+    ["Constellation_Bronze"] = { mesh = "rbxassetid://124598402927958", tex = "rbxassetid://85789126329446", sx = 0.100662, sy = 0.100662, sz = 0.100662, kind = "Gun", name = "Bronze Constellation", rarity = "Unique", itemid = 112811587103866, mk = "MeshPart", grip = {0,0,0.8,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0,-0.2,0.0899086,1,0,0,0,0.642763,0.766065,0,-0.766065,0.642763} },
+    ["Constellation_Gold"] = { mesh = "rbxassetid://124598402927958", tex = "rbxassetid://108397462027809", sx = 0.100662, sy = 0.100662, sz = 0.100662, kind = "Gun", name = "Gold Constellation", rarity = "Unique", itemid = 132975248521820, mk = "MeshPart", grip = {0,0,0.8,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0,-0.2,0.0899086,1,0,0,0,0.642763,0.766065,0,-0.766065,0.642763} },
+    ["Constellation_Red"] = { mesh = "rbxassetid://124598402927958", tex = "rbxassetid://140180602253767", sx = 0.100662, sy = 0.100662, sz = 0.100662, kind = "Gun", name = "Red Constellation", rarity = "Unique", itemid = 85766514163212, mk = "MeshPart", grip = {0,0,0.8,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0,-0.2,0.0899086,1,0,0,0,0.642763,0.766065,0,-0.766065,0.642763} },
+    ["Constellation_Silver"] = { mesh = "rbxassetid://124598402927958", tex = "rbxassetid://112129076164350", sx = 0.100662, sy = 0.100662, sz = 0.100662, kind = "Gun", name = "Silver Constellation", rarity = "Unique", itemid = 100747436297625, mk = "MeshPart", grip = {0,0,0.8,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0,-0.2,0.0899086,1,0,0,0,0.642763,0.766065,0,-0.766065,0.642763} },
+    ["ConstellationChroma"] = { mesh = "rbxassetid://124598402927958", tex = "rbxassetid://123603327635244", sx = 0.101232, sy = 0.101232, sz = 0.101232, kind = "Gun", name = "Constellation", rarity = "Godly", itemid = 114197436469014, mk = "SpecialMesh", grip = {0,-0.345,0.660999,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0,-0.512915,0.230577,1,0,0,0,0.642763,0.766065,0,-0.766065,0.642763} },
+    ["Cookieblade"] = { mesh = "rbxassetid://6123168377", tex = "rbxassetid://6123168583", sx = 1.27854, sy = 1.27854, sz = 1.27854, kind = "Knife", name = "Cookieblade", rarity = "Godly", itemid = 6125733703, mk = "MeshPart", grip = {0,-1.35,-9.53674e-07,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Darkbringer"] = { mesh = "rbxassetid://4730813852", tex = "rbxassetid://4728494788", sx = 0.0392784, sy = 0.0392784, sz = 0.0392784, kind = "Gun", name = "Darkbringer", rarity = "Godly", itemid = 4749071819, mk = "MeshPart", grip = {-3.58615e-06,-0.606,0.7,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {5.49779e-15,-0.186602,0.123206,1,0,0,0,0.173624,0.984812,0,-0.984812,0.173624} },
+    ["Darkshot"] = { mesh = "rbxassetid://15027451531", tex = "rbxassetid://15027451643", sx = 0.047408, sy = 0.047408, sz = 0.047408, kind = "Gun", name = "Darkshot", rarity = "Godly", itemid = 15080280688, mk = "MeshPart", grip = {0,-0.289256,0.491812,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0,-0.2,0.0899086,1,0,0,0,0.642763,0.766065,0,-0.766065,0.642763} },
+    ["Darksword"] = { mesh = "rbxassetid://15020899066", tex = "rbxassetid://15020899218", sx = 0.0696, sy = 0.0696, sz = 0.0696, kind = "Knife", name = "Darksword", rarity = "Godly", itemid = 15080267070, mk = "MeshPart", grip = {0,-1.18229,-0.0377426,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Dartbringer"] = { mesh = "rbxassetid://8624544930", tex = "rbxassetid://83484652111915", sx = 0.467648, sy = 0.467648, sz = 0.467648, kind = "Gun", name = "Dartbringer", rarity = "Unique", itemid = 8626617523, mk = "MeshPart", grip = {0.0350037,-0.22834,0.534668,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {-2.05636e-06,-0.139718,0.0899086,1,0,0,0,0.173624,0.984812,0,-0.984812,0.173624} },
+    ["Deathshard"] = { mesh = "rbxassetid://62275962", tex = "rbxassetid://192567360", sx = 0.75, sy = 0.75, sz = 0.75, kind = "Knife", name = "Deathshard", rarity = "Godly", itemid = 196750305, mk = "SpecialMesh", grip = {0,-1,0,0,0,-1,0,1,0,1,0,0}, att = "CustomAttachment", acf = {-2.38419e-07,9.53675e-07,1.90735e-06,-0.0446012,-0.000306059,-0.999005,0.0354857,0.999368,-0.00189045,0.998374,-0.0355347,-0.0445622} },
+    ["DeathshardChroma"] = { mesh = "rbxassetid://62275962", tex = "rbxassetid://3167029738", sx = 0.8, sy = 0.8, sz = 0.8, kind = "Knife", name = "Deathshard", rarity = "Godly", itemid = 3187390667, mk = "SpecialMesh", grip = {0,-1,0,0,0,-1,0,1,0,1,0,0}, att = "CustomAttachment", acf = {-2.38419e-07,9.53675e-07,1.90735e-06,-0.0446012,-0.000306059,-0.999005,0.0354857,0.999368,-0.00189045,0.998374,-0.0355347,-0.0445622} },
+    ["DefaultGun"] = { mesh = "rbxassetid://79401392", tex = "rbxassetid://91723031", sx = 1.6, sy = 1.6, sz = 1.6, kind = "Gun", name = "Default Gun", rarity = "Common", itemid = 196751820, mk = "SpecialMesh", grip = {0,-0.7,-0.3,1,0,0,0,0,-1,0,1,0}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["DefaultKnife"] = { mesh = "rbxassetid://121944778", tex = "rbxassetid://121944805", sx = 1, sy = 1, sz = 1, kind = "Knife", name = "Default Knife", rarity = "Common", itemid = 196750384, mk = "SpecialMesh", grip = {0,-1,-0.1,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Disint"] = { mesh = "rbxassetid://18265627", tex = "rbxassetid://18265614", sx = 1, sy = 1, sz = 1, kind = "Gun", name = "Laser", rarity = "Classic", itemid = 196751943, mk = "SpecialMesh", grip = {0,-0.65,-0.3,1,0,0,0,0,-1,0,1,0}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Eggblade"] = { mesh = "rbxassetid://6596834762", tex = "rbxassetid://6596824396", sx = 0.0686377, sy = 0.0686377, sz = 0.0686377, kind = "Knife", name = "Eggblade", rarity = "Godly", itemid = 6607277825, mk = "MeshPart", grip = {2.38419e-07,-1.45,-0.0500002,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["ElderwoodGun"] = { mesh = "rbxassetid://4210029922", tex = "rbxassetid://4210038158", sx = 0.0298, sy = 0.0298, sz = 0.0298, kind = "Gun", name = "Elderwood Revolver", rarity = "Godly", itemid = 4211142894, mk = "MeshPart", grip = {-0.632908,-0.235519,-1.74846e-08,0,0,-1,0,1,0,1,0,0}, att = "CustomAttachment", acf = {-0.229904,0.098208,0.099999,6.25849e-06,0.984814,-0.173615,-5.48363e-06,0.173615,0.984814,1,-5.2114e-06,6.48692e-06} },
+    ["ElderwoodGunBlue"] = { mesh = "rbxassetid://4210029922", tex = "rbxassetid://111273533561439", sx = 0.0298, sy = 0.0298, sz = 0.0298, kind = "Gun", name = "Blue Elderwood", rarity = "Unique", itemid = 4468574885, mk = "MeshPart", grip = {-0.55,-0.18,0,0,0,-1,0,1,0,1,0,0}, att = "CustomAttachment", acf = {-0.229904,0.098208,0.099999,6.25849e-06,0.984814,-0.173615,-5.48363e-06,0.173615,0.984814,1,-5.2114e-06,6.48692e-06} },
+    ["ElderwoodGunBronze"] = { mesh = "rbxassetid://4210029922", tex = "rbxassetid://89898811925886", sx = 0.0298, sy = 0.0298, sz = 0.0298, kind = "Gun", name = "Bronze Elderwood", rarity = "Unique", itemid = 4468585407, mk = "MeshPart", grip = {-0.55,-0.18,0,0,0,-1,0,1,0,1,0,0}, att = "CustomAttachment", acf = {-0.229904,0.098208,0.099999,6.25849e-06,0.984814,-0.173615,-5.48363e-06,0.173615,0.984814,1,-5.2114e-06,6.48692e-06} },
+    ["ElderwoodGunGold"] = { mesh = "rbxassetid://4210029922", tex = "rbxassetid://98250213602721", sx = 0.0298, sy = 0.0298, sz = 0.0298, kind = "Gun", name = "Gold Elderwood", rarity = "Unique", itemid = 4468584345, mk = "MeshPart", grip = {-0.55,-0.18,0,0,0,-1,0,1,0,1,0,0}, att = "CustomAttachment", acf = {-0.229904,0.098208,0.099999,6.25849e-06,0.984814,-0.173615,-5.48363e-06,0.173615,0.984814,1,-5.2114e-06,6.48692e-06} },
+    ["ElderwoodGunSilver"] = { mesh = "rbxassetid://4210029922", tex = "rbxassetid://77403541034696", sx = 0.0298, sy = 0.0298, sz = 0.0298, kind = "Gun", name = "Silver Elderwood", rarity = "Unique", itemid = 4468583758, mk = "MeshPart", grip = {-0.55,-0.18,0,0,0,-1,0,1,0,1,0,0}, att = "CustomAttachment", acf = {-0.229904,0.098208,0.099999,6.25849e-06,0.984814,-0.173615,-5.48363e-06,0.173615,0.984814,1,-5.2114e-06,6.48692e-06} },
+    ["ElderwoodKnife"] = { mesh = "rbxassetid://11238166013", tex = "rbxassetid://11238176757", sx = 0.0706252, sy = 0.0706252, sz = 0.0706252, kind = "Knife", name = "Elderwood Blade", rarity = "Godly", itemid = 11262771067, mk = "MeshPart", grip = {0,-1.4,0,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["ElderwoodKnifeBlue"] = { mesh = "rbxassetid://11238166013", tex = "rbxassetid://137018711799502", sx = 0.07, sy = 0.07, sz = 0.07, kind = "Knife", name = "Blue Elderwood", rarity = "Unique", itemid = 11505913287, mk = "SpecialMesh", grip = {0,-1,0,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["ElderwoodKnifeBronze"] = { mesh = "rbxassetid://11238166013", tex = "rbxassetid://120623125132110", sx = 0.07, sy = 0.07, sz = 0.07, kind = "Knife", name = "Bronze Elderwood", rarity = "Unique", itemid = 11505914752, mk = "SpecialMesh", grip = {0,-1,0,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["ElderwoodKnifeChroma"] = { mesh = "rbxassetid://11238166013", tex = "rbxassetid://11254938322", sx = 0.07, sy = 0.07, sz = 0.07, kind = "Knife", name = "Elderwood Blade", rarity = "Godly", itemid = 11254975176, mk = "SpecialMesh", grip = {0,-1.4,0,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["ElderwoodKnifeGold"] = { mesh = "rbxassetid://11238166013", tex = "rbxassetid://113214638430721", sx = 0.07, sy = 0.07, sz = 0.07, kind = "Knife", name = "Gold Elderwood", rarity = "Unique", itemid = 11505917850, mk = "SpecialMesh", grip = {0,-1,0,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["ElderwoodKnifeSilver"] = { mesh = "rbxassetid://11238166013", tex = "rbxassetid://87458348923705", sx = 0.07, sy = 0.07, sz = 0.07, kind = "Knife", name = "Silver Elderwood", rarity = "Unique", itemid = 11505916486, mk = "SpecialMesh", grip = {0,-1,0,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["ElderwoodScythe"] = { mesh = "rbxassetid://4217523241", tex = "rbxassetid://4210044808", sx = 0.0764365, sy = 0.0764365, sz = 0.0764365, kind = "Knife", name = "Elderwood Scythe", rarity = "Ancient", itemid = 4211148191, mk = "MeshPart", grip = {0.0797924,-0.918995,0.577861,1,0,0,0,0.994759,0.102244,0,-0.102244,0.994759}, att = "CustomAttachment", acf = {0.101576,0.159643,0.156115,0.998996,-0.0298194,-0.0334473,0.0400339,0.929256,0.367262,0.0201295,-0.368232,0.929516} },
+    ["Eternal"] = { mesh = "rbxassetid://532155954", tex = "rbxassetid://532156041", sx = 0.5, sy = 0.5, sz = 0.5, kind = "Knife", name = "Eternal", rarity = "Godly", itemid = 619605312, mk = "SpecialMesh", grip = {0.0500774,-1.27523,0.05,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Eternal2"] = { mesh = "rbxassetid://532155954", tex = "rbxassetid://2545251852", sx = 0.5, sy = 0.5, sz = 0.5, kind = "Knife", name = "Eternal II", rarity = "Godly", itemid = 2545253030, mk = "SpecialMesh", grip = {0.0500774,-1.27523,0.05,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Eternal3"] = { mesh = "rbxassetid://3132923779", tex = "rbxassetid://3279683257", sx = 0.95, sy = 0.95, sz = 0.95, kind = "Knife", name = "Eternal III", rarity = "Godly", itemid = 3279011390, mk = "SpecialMesh", grip = {0.0177402,-1.21739,0.0700035,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Eternal4"] = { mesh = "rbxassetid://3132923779", tex = "rbxassetid://4999951444", sx = 0.95, sy = 0.95, sz = 0.95, kind = "Knife", name = "Eternal IV", rarity = "Godly", itemid = 4999958740, mk = "SpecialMesh", grip = {0.0177402,-1.21739,0.0700035,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["EternalCane"] = { mesh = "rbxassetid://3132923779", tex = "rbxassetid://4488374804", sx = 0.95, sy = 0.95, sz = 0.95, kind = "Knife", name = "Eternalcane", rarity = "Godly", itemid = 4488391411, mk = "SpecialMesh", grip = {0.0177402,-1.21739,0.0700035,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Fang"] = { mesh = "rbxassetid://117500241", tex = "rbxassetid://117500388", sx = 0.4, sy = 0.37, sz = 0.37, kind = "Knife", name = "Fang", rarity = "Godly", itemid = 198442811, mk = "SpecialMesh", grip = {0,-0.75,0,0,0,-1,0,1,0,1,0,0}, att = "CustomAttachment", acf = {-9.53678e-07,-9.53677e-07,-9.53679e-07,-0.0395697,-0.00050411,-0.999217,0.0176802,0.999843,-0.00120458,0.99906,-0.017714,-0.0395546} },
+    ["FangChroma"] = { mesh = "rbxassetid://117500241", tex = "", sx = 0.4, sy = 0.37, sz = 0.37, kind = "Knife", name = "Fang", rarity = "Godly", itemid = 3187392501, mk = "SpecialMesh", grip = {0,-0.75,0,0,0,-1,0,1,0,1,0,0}, att = "CustomAttachment", acf = {-9.53678e-07,-9.53677e-07,-9.53679e-07,-0.0395697,-0.00050411,-0.999217,0.0176802,0.999843,-0.00120458,0.99906,-0.017714,-0.0395546} },
+    ["Flames"] = { mesh = "rbxassetid://238314098", tex = "rbxassetid://238314124", sx = 0.6, sy = 0.8, sz = 0.73, kind = "Knife", name = "Flames", rarity = "Godly", itemid = 585873746, mk = "SpecialMesh", grip = {0.0249702,0.139695,1.33923,1,0,0,0,0,1,0,-1,0}, att = "CustomAttachment", acf = {0.00653267,0.0892989,-0.120347,0.999995,0.00227194,-0.00213599,0.00188706,0.104428,0.994531,0.00248257,-0.99453,0.104423} },
+    ["Flora"] = { mesh = "rbxassetid://108253816085047", tex = "rbxassetid://116621225933096", sx = 0.0457048, sy = 0.0457048, sz = 0.0457048, kind = "Gun", name = "Flora", rarity = "Godly", itemid = 138204709945147, mk = "MeshPart", grip = {0,-0.217888,0.660378,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0,-0.2,0.0899086,1,0,0,0,0.642763,0.766065,0,-0.766065,0.642763} },
+    ["FlowerwoodGun"] = { mesh = "rbxassetid://16895099893", tex = "rbxassetid://16895448237", sx = 0.0518675, sy = 0.0518675, sz = 0.0518675, kind = "Gun", name = "Flowerwood Gun", rarity = "Godly", itemid = 16963894455, mk = "MeshPart", grip = {0,-0.299998,0.700001,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0,-0.2,0.0899086,1,0,0,0,0.642763,0.766065,0,-0.766065,0.642763} },
+    ["FlowerwoodKnife"] = { mesh = "rbxassetid://16883629972", tex = "rbxassetid://16895441338", sx = 0.0791632, sy = 0.0791632, sz = 0.0791632, kind = "Knife", name = "Flowerwood", rarity = "Godly", itemid = 16963860501, mk = "MeshPart", grip = {0,-1.30001,0,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Frostbite"] = { mesh = "rbxassetid://4528435571", tex = "rbxassetid://4528435630", sx = 1.14388, sy = 1.14388, sz = 1.14388, kind = "Knife", name = "Frostbite", rarity = "Godly", itemid = 4528484880, mk = "MeshPart", grip = {0.00589678,-1.12466,0.2,0.999957,-0.0065604,-0.0065604,0.0065604,0.999978,-2.15199e-05,0.0065604,-2.15199e-05,0.999978}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Frostsaber"] = { mesh = "rbxassetid://1192795322", tex = "rbxassetid://1192795941", sx = 0.55, sy = 0.55, sz = 0.6, kind = "Knife", name = "Frostsaber", rarity = "Godly", itemid = 1269580035, mk = "SpecialMesh", grip = {-0.0485067,-0.140247,1.32605,-0.998248,-6.51926e-07,-0.0591818,0.0591818,-2.21729e-05,-0.998247,-6.51926e-07,-1,2.18749e-05}, att = "CustomAttachment", acf = {0.00213432,0.0183688,-0.0464553,1,0,0,0,-0.156446,0.987687,0,-0.987687,-0.156446} },
+    ["Gemstone"] = { mesh = "rbxassetid://1626714161", tex = "rbxassetid://3183579677", sx = 25, sy = 25, sz = 25, kind = "Knife", name = "Gemstone", rarity = "Godly", itemid = 3183598040, mk = "SpecialMesh", grip = {0.0177402,-1.21739,0.0700035,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["GemstoneChroma"] = { mesh = "rbxassetid://1626714161", tex = "rbxassetid://3183577898", sx = 25, sy = 25, sz = 25, kind = "Knife", name = "Gemstone", rarity = "Godly", itemid = 3183597816, mk = "SpecialMesh", grip = {0.0177402,-1.21739,0.0700035,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Ghostblade"] = { mesh = "rbxassetid://4217554208", tex = "rbxassetid://4210531490", sx = 0.053454, sy = 0.053454, sz = 0.053454, kind = "Knife", name = "Ghostblade", rarity = "Godly", itemid = 4221789003, mk = "MeshPart", grip = {0.0146688,-1.02177,0.210029,0.982585,0,0.185814,0,1,0,-0.185814,0,0.982585}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["GhostK2018"] = { mesh = "rbxassetid://121944778", tex = "rbxassetid://2514800940", sx = 1, sy = 1, sz = 1, kind = "Knife", name = "Ghost", rarity = "Legendary", itemid = 2513732969, mk = "SpecialMesh", grip = {0,-1,-0.1,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Gingerblade"] = { mesh = "rbxassetid://2248389833", tex = "rbxassetid://2248390749", sx = 0.61, sy = 0.61, sz = 0.609524, kind = "Knife", name = "Gingerblade", rarity = "Godly", itemid = 2669336659, mk = "SpecialMesh", grip = {0,-1,0.0695633,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["GingerbladeChroma"] = { mesh = "rbxassetid://2248389833", tex = "rbxassetid://2672327402", sx = 0.61, sy = 0.61, sz = 0.609524, kind = "Knife", name = "Gingerblade", rarity = "Godly", itemid = 2672349340, mk = "SpecialMesh", grip = {0,-1,0.0695633,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["GingerLuger"] = { mesh = "rbxassetid://95356090", tex = "rbxassetid://2674981863", sx = 1.8, sy = 1.8, sz = 1.8, kind = "Gun", name = "Ginger Luger", rarity = "Godly", itemid = 2674983099, mk = "SpecialMesh", grip = {0,-0.206,0.5,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0.150001,0.0383508,0.333212,1,0,0,0,0,1,0,-1,0} },
+    ["Gingermint_G"] = { mesh = "rbxassetid://11866444071", tex = "rbxassetid://11866444253", sx = 0.0475529, sy = 0.0475529, sz = 0.0475529, kind = "Gun", name = "Gingermint", rarity = "Godly", itemid = 11872179646, mk = "MeshPart", grip = {5.19329e-07,-0.250001,0.700008,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {-0.0946884,-0.0992584,0.236683,0.991792,0.113654,0.0585769,-0.115783,0.60394,0.788575,0.0542479,-0.788884,0.612142} },
+    ["Gingermint_K"] = { mesh = "rbxassetid://11837984324", tex = "rbxassetid://11837984504", sx = 0.0664162, sy = 0.0664162, sz = 0.0664162, kind = "Knife", name = "Cookiecane", rarity = "Godly", itemid = 11855306927, mk = "MeshPart", grip = {0.00698853,-1.25001,-0.0497513,0.997562,0,-0.0697919,0,1,0,0.0697919,0,0.997562}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Gingermint_KChroma"] = { mesh = "rbxassetid://11837984324", tex = "rbxassetid://11837984504", sx = 0.0686548, sy = 0.0686548, sz = 0.0686548, kind = "Knife", name = "Cookiecane", rarity = "Godly", itemid = 11873640255, mk = "SpecialMesh", grip = {0,-1.4,0,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Gingerscope"] = { mesh = "rbxassetid://15374602183", tex = "rbxassetid://15409041564", sx = 0.0841985, sy = 0.0841985, sz = 0.0841985, kind = "Gun", name = "Gingerscope", rarity = "Ancient", itemid = 15666469505, mk = "MeshPart", anim = "rbxassetid://134818020160275", shoot = "rbxassetid://124281955370937", reload = "rbxassetid://127786188145385",  grip = {0,-0.399999,0.9,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0.129903,2.22922e-06,0.075002,1,0,0,0,0.707134,0.707079,0,-0.707079,0.707134}, snd = "rbxassetid://90731824782499", br = 1, bg = 1, bb = 1, btex = "rbxassetid://15374653796", bw = 1 },
+    ["Gingerscope_Blue"] = { mesh = "rbxassetid://15374602183", tex = "rbxassetid://100142423147247", sx = 0.0841984, sy = 0.0841984, sz = 0.0841984, kind = "Gun", name = "Blue Gingerscope", rarity = "Unique", itemid = 16964462231, mk = "MeshPart", anim = "rbxassetid://134818020160275", shoot = "rbxassetid://124281955370937", reload = "rbxassetid://127786188145385",  grip = {0,-0.399999,0.9,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0.129903,2e-06,0.075002,1,0,0,0,0.707134,0.707079,0,-0.707079,0.707134}, snd = "rbxassetid://90731824782499", br = 0, bg = 0.235294, bb = 1, btex = "rbxassetid://16221396385", bw = 1 },
+    ["Gingerscope_Bronze"] = { mesh = "rbxassetid://15374602183", tex = "rbxassetid://93684911189915", sx = 0.0841984, sy = 0.0841984, sz = 0.0841984, kind = "Gun", name = "Bronze Gingerscope", rarity = "Unique", itemid = 16964465320, mk = "MeshPart", anim = "rbxassetid://134818020160275", shoot = "rbxassetid://124281955370937", reload = "rbxassetid://127786188145385",  grip = {0,-0.399999,0.9,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0.129903,2e-06,0.075002,1,0,0,0,0.707134,0.707079,0,-0.707079,0.707134}, snd = "rbxassetid://90731824782499", br = 0.952407, bg = 0.398367, bb = 0, btex = "rbxassetid://16221396385", bw = 1 },
+    ["Gingerscope_Gold"] = { mesh = "rbxassetid://15374602183", tex = "rbxassetid://75888854860786", sx = 0.0841984, sy = 0.0841984, sz = 0.0841984, kind = "Gun", name = "Gold Gingerscope", rarity = "Unique", itemid = 16964471890, mk = "MeshPart", anim = "rbxassetid://134818020160275", shoot = "rbxassetid://124281955370937", reload = "rbxassetid://127786188145385",  grip = {0,-0.399999,0.9,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0.129903,2e-06,0.075002,1,0,0,0,0.707134,0.707079,0,-0.707079,0.707134}, snd = "rbxassetid://90731824782499", br = 0.96434, bg = 0.814771, bb = 0.0339513, btex = "rbxassetid://16221396385", bw = 1 },
+    ["Gingerscope_Silver"] = { mesh = "rbxassetid://15374602183", tex = "rbxassetid://129527194826480", sx = 0.0841984, sy = 0.0841984, sz = 0.0841984, kind = "Gun", name = "Silver Gingerscope", rarity = "Unique", itemid = 16964468980, mk = "MeshPart", anim = "rbxassetid://134818020160275", shoot = "rbxassetid://124281955370937", reload = "rbxassetid://127786188145385",  grip = {0,-0.399999,0.9,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0.129903,2e-06,0.075002,1,0,0,0,0.707134,0.707079,0,-0.707079,0.707134}, snd = "rbxassetid://90731824782499", br = 0.807843, bg = 0.984314, bb = 1, btex = "rbxassetid://106972878353658", bw = 0.5 },
+    ["Gingerscythe_Ancient"] = { mesh = "rbxassetid://15395668244", tex = "rbxassetid://15409195246", sx = 0.0637743, sy = 0.0637743, sz = 0.0637743, kind = "Knife", name = "Gingerscythe", rarity = "Ancient", itemid = 15683188776, mk = "MeshPart", grip = {7.62939e-06,-0.187927,1.0434,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Gingerscythe_Blue"] = { mesh = "rbxassetid://15397282571", tex = "rbxassetid://103762316034631", sx = 0.0696348, sy = 0.0696348, sz = 0.0696348, kind = "Knife", name = "Blue Gingerscythe", rarity = "Unique", itemid = 16964448042, mk = "MeshPart", grip = {0,-1.18239,-0.0377426,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Gingerscythe_Bronze"] = { mesh = "rbxassetid://15397282571", tex = "rbxassetid://94302913285936", sx = 0.0696348, sy = 0.0696348, sz = 0.0696348, kind = "Knife", name = "Bronze Gingerscythe", rarity = "Unique", itemid = 16964449392, mk = "MeshPart", grip = {0,-1.18239,-0.0377426,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Gingerscythe_Gold"] = { mesh = "rbxassetid://15397282571", tex = "rbxassetid://82340099638846", sx = 0.0696348, sy = 0.0696348, sz = 0.0696348, kind = "Knife", name = "Gold Gingerscythe", rarity = "Unique", itemid = 16964452491, mk = "MeshPart", grip = {0,-1.18239,-0.0377426,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Gingerscythe_Silver"] = { mesh = "rbxassetid://15397282571", tex = "rbxassetid://73196038702629", sx = 0.0696348, sy = 0.0696348, sz = 0.0696348, kind = "Knife", name = "Silver Gingerscythe", rarity = "Unique", itemid = 16964450895, mk = "MeshPart", grip = {0,-1.18239,-0.0377426,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["GoldCandy"] = { mesh = "rbxassetid://19040337", tex = "rbxassetid://124067045659964", sx = 1.1, sy = 1.4, sz = 1.1, kind = "Knife", name = "Gold Candy", rarity = "Unique", itemid = 1520188792, mk = "SpecialMesh", grip = {0.0770696,0.794289,0,-4.98295e-05,1.04494e-06,1,-0.0418635,-0.999123,-1.04494e-06,0.999123,-0.0418635,4.98891e-05}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["GoldenGun"] = { mesh = "rbxassetid://25298496", tex = "rbxassetid://134632723", sx = 1.5, sy = 1.5, sz = 1.5, kind = "Gun", name = "Golden", rarity = "Classic", itemid = 196751989, mk = "SpecialMesh", grip = {0,-0.65,-0.3,1,0,0,0,0,-1,0,1,0}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["GoldHallow"] = { mesh = "rbxassetid://179155055", tex = "rbxassetid://94638424624420", sx = 0.57, sy = 0.57, sz = 0.57, kind = "Knife", name = "Gold Hallow", rarity = "Unique", itemid = 2511340308, mk = "SpecialMesh", grip = {0,-0.953644,0.0308308,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["GoldHarvester"] = { mesh = "rbxassetid://7775027413", tex = "rbxassetid://130531096424715", sx = 0.0507252, sy = 0.0507252, sz = 0.0507252, kind = "Gun", name = "Gold Harvester", rarity = "Unique", itemid = 8194222523, mk = "MeshPart", grip = {0,-0.510937,0.34054,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0.129903,2.22922e-06,0.075002,2.05636e-05,-0.5,-0.866025,1,-4.04856e-05,4.71192e-05,-5.86212e-05,-0.866025,0.5}, snd = "rbxassetid://7808472682", spd = 1.4, br = 0.961959, bg = 0.818204, bb = 0, bw = 0.2 },
+    ["GoldIceblaster"] = { mesh = "rbxassetid://6125828567", tex = "rbxassetid://6246949956", sx = 1, sy = 1, sz = 1, kind = "Gun", name = "Gold Iceblaster", rarity = "Unique", itemid = 6404165933, mk = "MeshPart", grip = {-0.00846958,-0.700001,-0.546006,1,0,0,0,0,-1,0,1,0}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["GoldIcebreaker"] = { mesh = "rbxassetid://6124173614", tex = "rbxassetid://6237993632", sx = 0.968497, sy = 0.968497, sz = 0.968497, kind = "Knife", name = "Gold Icebreaker", rarity = "Unique", itemid = 6404115112, mk = "MeshPart", grip = {0,-0.95,0,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["GoldSugar"] = { mesh = "rbxassetid://101086719", tex = "rbxassetid://132002664307056", sx = 0.5, sy = 0.5, sz = 0.5, kind = "Gun", name = "Gold Sugar", rarity = "Unique", itemid = 3215260149, mk = "SpecialMesh", grip = {-0.1,0.537018,0.851522,-1,0,0,0,-1,0,0,0,1}, att = "CustomAttachment", acf = {-0.0999983,0.282317,0.307193,-1,0,0,0,-0.0871315,-0.996197,0,-0.996197,0.0871315} },
+    ["GoldVampiresEdge"] = { mesh = "rbxassetid://5841895234", tex = "rbxassetid://89466623295527", sx = 0.067029, sy = 0.067029, sz = 0.067029, kind = "Knife", name = "Gold Vamp's Edge", rarity = "Unique", itemid = 6084838617, mk = "MeshPart", grip = {0.0177402,-1.31739,0.0700035,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["GreenLuger"] = { mesh = "rbxassetid://95356090", tex = "rbxassetid://126534866", sx = 1.8, sy = 1.8, sz = 1.8, kind = "Gun", name = "Green Luger", rarity = "Godly", itemid = 332044679, mk = "SpecialMesh", grip = {0,-0.206,0.5,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0.150001,0.0383508,0.333212,1,0,0,0,0,1,0,-1,0} },
+    ["Gun1"] = { mesh = "rbxassetid://79401392", tex = "rbxassetid://79401500", sx = 1.5, sy = 1.5, sz = 1.5, kind = "Gun", name = "Cowboy", rarity = "Classic", itemid = 196752052, mk = "SpecialMesh", grip = {0,-0.65,-0.3,1,0,0,0,0,-1,0,1,0}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Hallow"] = { mesh = "rbxassetid://179155055", tex = "rbxassetid://179155105", sx = 0.55, sy = 0.55, sz = 0.555, kind = "Knife", name = "Hallow's Edge", rarity = "Godly", itemid = 531878205, mk = "SpecialMesh", grip = {0.0177402,-1.21739,0.0700035,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Hallowgun"] = { mesh = "rbxassetid://5841866437", tex = "rbxassetid://5841868338", sx = 0.0408, sy = 0.0408, sz = 0.0408, kind = "Gun", name = "Hallowgun", rarity = "Godly", itemid = 5878721461, mk = "MeshPart", grip = {-0.75,-0.450001,-0.0499973,0,0,-1,0,1,0,1,0,0}, att = "CustomAttachment", acf = {-0.224863,0.0446573,-1.97889e-06,5.96046e-07,0.996192,-0.0871878,-5.66244e-07,0.0871878,0.996192,1,-5.44407e-07,6.16056e-07} },
+    ["HallowsBlade"] = { mesh = "rbxassetid://179155055", tex = "rbxassetid://1132750758", sx = 0.55, sy = 0.55, sz = 0.555, kind = "Knife", name = "Hallow's Blade", rarity = "Godly", itemid = 1132775323, mk = "SpecialMesh", grip = {0.0177402,-1.21739,0.0700035,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Hallowscythe"] = { mesh = "rbxassetid://5841877975", tex = "rbxassetid://5841879647", sx = 0.070831, sy = 0.070831, sz = 0.070831, kind = "Knife", name = "Hallowscythe", rarity = "Ancient", itemid = 5877016863, mk = "MeshPart", grip = {0.079792,-0.895706,0.676565,1,0,0,0,0.999885,0.0151922,0,-0.0151922,0.999885}, att = "CustomAttachment", acf = {0.00824374,0.05459,0.624058,-0.998682,0.0469117,0.0208489,0.0457347,0.997507,-0.0537364,-0.0233178,-0.052712,-0.998338} },
+    ["Handsaw"] = { mesh = "rbxassetid://54430772", tex = "rbxassetid://54430066", sx = 0.4, sy = 0.6, sz = 0.53, kind = "Knife", name = "Handsaw", rarity = "Godly", itemid = 473572138, mk = "SpecialMesh", grip = {0,0.104716,-0.727579,-1,0,0,0,0,1,0,1,0}, att = "CustomAttachment", acf = {0.00497055,0.0763541,0.129017,-0.996987,0.0736893,0.0242452,0.0243051,-8.42811e-05,0.999705,0.0736695,0.997281,-0.001707} },
+    ["Harvester"] = { mesh = "rbxassetid://7775027413", tex = "rbxassetid://7775245551", sx = 0.0507252, sy = 0.0507252, sz = 0.0507252, kind = "Gun", name = "Harvester", rarity = "Ancient", itemid = 7800847534, mk = "MeshPart", grip = {0,-0.510937,0.34054,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0.129903,2.22922e-06,0.075002,2.05636e-05,-0.5,-0.866025,1,-4.04856e-05,4.71192e-05,-5.86212e-05,-0.866025,0.5}, snd = "rbxassetid://7808472682", spd = 1.4, br = 0, bg = 1, bb = 0, bw = 0.2 },
+    ["Heartblade"] = { mesh = "rbxassetid://6404140078", tex = "rbxassetid://6413074818", sx = 1.10033, sy = 1.10033, sz = 1.10033, kind = "Knife", name = "Heartblade", rarity = "Godly", itemid = 6413145922, mk = "MeshPart", grip = {0.0177402,-1.41739,0.0200024,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["HeartWand"] = { mesh = "rbxassetid://77738838473091", tex = "rbxassetid://76246633927299", sx = 0.0781557, sy = 0.0781557, sz = 0.0781557, kind = "Knife", name = "Heart Wand", rarity = "Godly", itemid = 118334707962654, mk = "MeshPart", grip = {0,-0.839715,0,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["HeartWandChroma"] = { mesh = "rbxassetid://77738838473091", tex = "rbxassetid://78842905206144", sx = 0.0782133, sy = 0.0782133, sz = 0.0782133, kind = "Knife", name = "Heart Wand", rarity = "Godly", itemid = 78479059410850, mk = "SpecialMesh", grip = {0,-0.84,0,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Heat"] = { mesh = "rbxassetid://105333894", tex = "rbxassetid://105334003", sx = 0.3, sy = 0.3, sz = 0.3, kind = "Knife", name = "Heat", rarity = "Godly", itemid = 201238541, mk = "SpecialMesh", grip = {0,-1.2,0.1,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["HeatChroma"] = { mesh = "rbxassetid://105333894", tex = "rbxassetid://3171194706", sx = 0.3, sy = 0.3, sz = 0.3, kind = "Knife", name = "Heat", rarity = "Godly", itemid = 3187395238, mk = "SpecialMesh", grip = {0,-1.2,0.1,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Icebeam"] = { mesh = "rbxassetid://8310908064", tex = "rbxassetid://8231066536", sx = 1, sy = 1, sz = 1, kind = "Gun", name = "Icebeam", rarity = "Godly", itemid = 8311005531, mk = "MeshPart", grip = {0.029747,-0.599978,-0.342647,1,0,0,0,0,-1,0,1,0}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Iceblaster"] = { mesh = "rbxassetid://6125828567", tex = "rbxassetid://6120563948", sx = 1, sy = 1, sz = 1, kind = "Gun", name = "Iceblaster", rarity = "Godly", itemid = 6125814417, mk = "MeshPart", grip = {-0.00846958,-0.700001,-0.546006,1,0,0,0,0,-1,0,1,0}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Icebreaker"] = { mesh = "rbxassetid://6124173614", tex = "rbxassetid://6124173821", sx = 0.968497, sy = 0.968497, sz = 0.968497, kind = "Knife", name = "Icebreaker", rarity = "Ancient", itemid = 6125729383, mk = "MeshPart", grip = {0,-0.95,0,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["IceDragon"] = { mesh = "rbxassetid://165708869", tex = "rbxassetid://165708903", sx = 0.5, sy = 0.5, sz = 0.5, kind = "Knife", name = "Ice Dragon", rarity = "Godly", itemid = 585872642, mk = "SpecialMesh", grip = {0.0463572,0.0795177,1.34601,1,0,0,0,0,1,0,-1,0}, att = "CustomAttachment", acf = {-0.00895599,-0.126844,-0.154374,-0.999928,-0.00780805,0.0091104,-0.00780806,-0.153079,-0.988183,0.0091104,-0.988183,0.153007} },
+    ["Iceflake"] = { mesh = "rbxassetid://8231045240", tex = "rbxassetid://8231046270", sx = 0.0675376, sy = 0.0675376, sz = 0.0675376, kind = "Knife", name = "Iceflake", rarity = "Godly", itemid = 8304818186, mk = "MeshPart", grip = {0,-1.37884,-0.128277,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["IceHammer_Ancient"] = { mesh = "rbxassetid://11848711686", tex = "rbxassetid://11850483027", sx = 0.073617, sy = 0.073617, sz = 0.073617, kind = "Knife", name = "Icecrusher", rarity = "Ancient", itemid = 11855274019, mk = "MeshPart", grip = {0,-0.446154,0,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["IceHammerBronze"] = { mesh = "rbxassetid://11848711686", tex = "rbxassetid://88591542566831", sx = 0.073617, sy = 0.073617, sz = 0.073617, kind = "Knife", name = "Bronze Icecrusher", rarity = "Unique", itemid = 12227148356, mk = "MeshPart", grip = {0,-0.446154,0,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["IceHammerGold"] = { mesh = "rbxassetid://11848711686", tex = "rbxassetid://132842079563749", sx = 0.073617, sy = 0.073617, sz = 0.073617, kind = "Knife", name = "Gold Icecrusher", rarity = "Unique", itemid = 12227137860, mk = "MeshPart", grip = {0,-0.446154,0,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["IceHammerRed"] = { mesh = "rbxassetid://11848711686", tex = "rbxassetid://71714696554176", sx = 0.073617, sy = 0.073617, sz = 0.073617, kind = "Knife", name = "Red Icecrusher", rarity = "Unique", itemid = 12227186408, mk = "MeshPart", grip = {0,-0.446154,0,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["IceHammerSilver"] = { mesh = "rbxassetid://11848711686", tex = "rbxassetid://108890976731643", sx = 0.073617, sy = 0.073617, sz = 0.073617, kind = "Knife", name = "Silver Icecrusher", rarity = "Unique", itemid = 12227142478, mk = "MeshPart", grip = {0,-0.446154,0,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Icepiercer"] = { mesh = "rbxassetid://11868991644", tex = "rbxassetid://11869075814", sx = 0.0547671, sy = 0.0547671, sz = 0.0547671, kind = "Gun", name = "Icepiercer", rarity = "Ancient", itemid = 11874071041, mk = "MeshPart", grip = {0,-0.533587,0.30557,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0.129903,2.22922e-06,0.075002,2.05636e-05,-0.5,-0.866025,1,-4.04856e-05,4.71192e-05,-5.86212e-05,-0.866025,0.5}, snd = "rbxassetid://7808472682", spd = 1.4, br = 0, bg = 0.898039, bb = 1, bw = 0.2 },
+    ["IcepiercerBronze"] = { mesh = "rbxassetid://11868991644", tex = "rbxassetid://136041212037383", sx = 0.0547671, sy = 0.0547671, sz = 0.0547671, kind = "Gun", name = "Bronze Icepiercer", rarity = "Unique", itemid = 12226920195, mk = "MeshPart", grip = {0,-0.533587,0.30557,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0.129903,2.22922e-06,0.075002,2.05636e-05,-0.5,-0.866025,1,-4.04856e-05,4.71192e-05,-5.86212e-05,-0.866025,0.5}, snd = "rbxassetid://7808472682", spd = 1.4, br = 0.844236, bg = 0.366995, bb = 0.0916762, bw = 0.2 },
+    ["IcepiercerGold"] = { mesh = "rbxassetid://11868991644", tex = "rbxassetid://89221956008018", sx = 0.0547671, sy = 0.0547671, sz = 0.0547671, kind = "Gun", name = "Gold Icepiercer", rarity = "Unique", itemid = 12226688172, mk = "MeshPart", grip = {0,-0.533587,0.30557,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0.129903,2.22922e-06,0.075002,2.05636e-05,-0.5,-0.866025,1,-4.04856e-05,4.71192e-05,-5.86212e-05,-0.866025,0.5}, snd = "rbxassetid://7808472682", spd = 1.4, br = 1, bg = 0.846952, bb = 0.292454, bw = 0.2 },
+    ["IcepiercerRed"] = { mesh = "rbxassetid://11868991644", tex = "rbxassetid://12196203001", sx = 0.0547671, sy = 0.0547671, sz = 0.0547671, kind = "Gun", name = "Red Icepiercer", rarity = "Unique", itemid = 12227133450, mk = "MeshPart", grip = {0,-0.533587,0.30557,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0.129903,2.22922e-06,0.075002,2.05636e-05,-0.5,-0.866025,1,-4.04856e-05,4.71192e-05,-5.86212e-05,-0.866025,0.5}, snd = "rbxassetid://7808472682", spd = 1.4, br = 1, bg = 0, bb = 0, bw = 0.2 },
+    ["IcepiercerSilver"] = { mesh = "rbxassetid://11868991644", tex = "rbxassetid://122077395445706", sx = 0.0547671, sy = 0.0547671, sz = 0.0547671, kind = "Gun", name = "Silver Icepiercer", rarity = "Unique", itemid = 12226843957, mk = "MeshPart", grip = {0,-0.533587,0.30557,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0.129903,2.22922e-06,0.075002,2.05636e-05,-0.5,-0.866025,1,-4.04856e-05,4.71192e-05,-5.86212e-05,-0.866025,0.5}, snd = "rbxassetid://7808472682", spd = 1.4, br = 0.827451, bg = 0.835294, bb = 0.835294, bw = 0.2 },
+    ["IceShard"] = { mesh = "rbxassetid://188539751", tex = "rbxassetid://188539820", sx = 1, sy = 1, sz = 1, kind = "Knife", name = "Ice Shard", rarity = "Godly", itemid = 1268710824, mk = "SpecialMesh", grip = {0.0407002,0.133125,1.12955,1,0,0,0,0,1,0,-1,0}, att = "CustomAttachment", acf = {-0.00999929,-0.137043,-0.176407,0.997816,-0.0657253,-0.00656065,0.000875115,-0.0861623,0.996281,-0.0660461,-0.994111,-0.0859166} },
+    ["Icewing"] = { mesh = "rbxassetid://3183449780", tex = "rbxassetid://2279588369", sx = 0.085, sy = 0.085, sz = 0.085, kind = "Knife", name = "Icewing", rarity = "Ancient", itemid = 3183085102, mk = "SpecialMesh", grip = {0.0962919,-0.656312,0.180963,0.999517,-0.00434376,-0.0307792,-0.0060457,0.944113,-0.329567,0.0304906,0.329593,0.943631}, att = "CustomAttachment", acf = {0.00309754,-0.00952182,0.205912,-0.999764,0.0167396,0.013862,0.0203675,0.944196,0.328755,-0.00758521,0.328959,-0.944314} },
+    ["Jinglegun"] = { mesh = "rbxassetid://6125843704", tex = "rbxassetid://6125843755", sx = 1, sy = 1, sz = 1, kind = "Gun", name = "Jinglegun", rarity = "Godly", itemid = 6125742758, mk = "MeshPart", grip = {1.90735e-06,-0.55,-0.600001,1,0,0,0,0,-1,0,1,0}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Knife1"] = { mesh = "rbxassetid://22771612", tex = "rbxassetid://22771560", sx = 0.15, sy = 0.15, sz = 0.15, kind = "Knife", name = "Splitter", rarity = "Classic", itemid = 473574001, mk = "SpecialMesh", grip = {0,0,-0.9,0,0,1,1,0,0,0,1,0}, att = "CustomAttachment", acf = {0.0173359,0.0196896,0.319081,-0.00758743,-0.0867671,-0.9962,-0.996192,0.0871843,-6.20866e-06,0.0868535,0.992406,-0.0870982} },
+    ["Laser"] = { mesh = "rbxassetid://130099641", tex = "rbxassetid://209727730", sx = 0.5, sy = 0.5, sz = 0.5, kind = "Gun", name = "Laser", rarity = "Godly", itemid = 238546983, mk = "SpecialMesh", grip = {0,-0.1,0.75,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["LaserChroma"] = { mesh = "rbxassetid://130099641", tex = "", sx = 0.5, sy = 0.5, sz = 0.5, kind = "Gun", name = "Laser", rarity = "Godly", itemid = 3187395952, mk = "SpecialMesh", grip = {0,-0.1,0.75,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Lightbringer"] = { mesh = "rbxassetid://4730813852", tex = "rbxassetid://4728487789", sx = 0.0392784, sy = 0.0392784, sz = 0.0392784, kind = "Gun", name = "Lightbringer", rarity = "Godly", itemid = 4749070432, mk = "MeshPart", grip = {-3.58615e-06,-0.606,0.7,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {5.49779e-15,-0.186602,0.123206,1,0,0,0,0.173624,0.984812,0,-0.984812,0.173624} },
+    ["Logchopper"] = { mesh = "rbxassetid://4535643726", tex = "rbxassetid://4535641077", sx = 1, sy = 1, sz = 1, kind = "Knife", name = "Logchopper", rarity = "Ancient", itemid = 4535644282, mk = "MeshPart", grip = {0.00589465,-0.824661,0.35,0.999957,-0.0065604,0.0065604,0.0065604,0.999978,2.15199e-05,-0.0065604,2.15199e-05,0.999978}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["LogchopperBlue"] = { mesh = "rbxassetid://4535643726", tex = "rbxassetid://90990239556011", sx = 1, sy = 1, sz = 1, kind = "Knife", name = "Blue Logchopper", rarity = "Unique", itemid = 4753353471, mk = "MeshPart", grip = {0.00589465,-0.824661,0.35,0.999957,-0.0065604,0.0065604,0.0065604,0.999978,2.15199e-05,-0.0065604,2.15199e-05,0.999978}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["LogchopperBronze"] = { mesh = "rbxassetid://4535643726", tex = "rbxassetid://127121771510597", sx = 1, sy = 1, sz = 1, kind = "Knife", name = "Bronze Logchopper", rarity = "Unique", itemid = 4753354123, mk = "MeshPart", grip = {0.00589465,-0.824661,0.35,0.999957,-0.0065604,0.0065604,0.0065604,0.999978,2.15199e-05,-0.0065604,2.15199e-05,0.999978}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["LogchopperGold"] = { mesh = "rbxassetid://4535643726", tex = "rbxassetid://112033796594911", sx = 1, sy = 1, sz = 1, kind = "Knife", name = "Gold Logchopper", rarity = "Unique", itemid = 4753354638, mk = "MeshPart", grip = {0.00589465,-0.824661,0.35,0.999957,-0.0065604,0.0065604,0.0065604,0.999978,2.15199e-05,-0.0065604,2.15199e-05,0.999978}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["LogchopperSilver"] = { mesh = "rbxassetid://4535643726", tex = "rbxassetid://89600238306839", sx = 1, sy = 1, sz = 1, kind = "Knife", name = "Silver Logchopper", rarity = "Unique", itemid = 4753352581, mk = "MeshPart", grip = {0.00589465,-0.824661,0.35,0.999957,-0.0065604,0.0065604,0.0065604,0.999978,2.15199e-05,-0.0065604,2.15199e-05,0.999978}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Luger"] = { mesh = "rbxassetid://95356090", tex = "rbxassetid://126534866", sx = 1.8, sy = 1.8, sz = 1.8, kind = "Gun", name = "Luger", rarity = "Godly", itemid = 198042673, mk = "SpecialMesh", grip = {0,-0.206,0.5,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0.150001,0.0383508,0.333212,1,0,0,0,0,1,0,-1,0} },
+    ["Lugercane"] = { mesh = "rbxassetid://95356090", tex = "rbxassetid://4535479829", sx = 1.8, sy = 1.8, sz = 1.8, kind = "Gun", name = "Lugercane", rarity = "Godly", itemid = 4535482609, mk = "SpecialMesh", grip = {0,-0.206,0.5,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0.150001,0.0383508,0.333212,1,0,0,0,0,1,0,-1,0} },
+    ["LugerChroma"] = { mesh = "rbxassetid://95356090", tex = "", sx = 1.8, sy = 1.8, sz = 1.8, kind = "Gun", name = "Luger", rarity = "Godly", itemid = 3187395551, mk = "SpecialMesh", grip = {0,-0.206,0.5,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0.150001,0.0383508,0.333212,1,0,0,0,0,1,0,-1,0} },
+    ["Makeshift"] = { mesh = "rbxassetid://11158364935", tex = "rbxassetid://11274360089", sx = 0.0546193, sy = 0.0546193, sz = 0.0546193, kind = "Gun", name = "Makeshift", rarity = "Godly", itemid = 11229837140, mk = "MeshPart", grip = {7.62939e-06,-0.127979,0.994688,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0,-0.2,0.0899086,1,0,0,0,0.642763,0.766065,0,-0.766065,0.642763} },
+    ["Minty"] = { mesh = "rbxassetid://4528424409", tex = "rbxassetid://4528424475", sx = 1.11905, sy = 1.11905, sz = 1.11905, kind = "Gun", name = "Minty", rarity = "Godly", itemid = 4535408229, mk = "MeshPart", grip = {0.0177417,0.282615,0.770003,-1,0,0,0,-1,0,0,0,1}, att = "CustomAttachment", acf = {-0.0500001,-0.0725527,0.239245,-1,0,0,0,0,-1,0,-1,0} },
+    ["MintyBlue"] = { mesh = "rbxassetid://4528424409", tex = "rbxassetid://83313292518621", sx = 1.11905, sy = 1.11905, sz = 1.11905, kind = "Gun", name = "Blue Minty", rarity = "Unique", itemid = 4753347062, mk = "MeshPart", grip = {0.0177417,0.282615,0.770003,-1,0,0,0,-1,0,0,0,1}, att = "CustomAttachment", acf = {-0.0500001,-0.0725527,0.239245,-1,0,0,0,0,-1,0,-1,0} },
+    ["MintyBronze"] = { mesh = "rbxassetid://4528424409", tex = "rbxassetid://108884241261095", sx = 1.11905, sy = 1.11905, sz = 1.11905, kind = "Gun", name = "Bronze Minty", rarity = "Unique", itemid = 4753348263, mk = "MeshPart", grip = {0.0177417,0.282615,0.770003,-1,0,0,0,-1,0,0,0,1}, att = "CustomAttachment", acf = {-0.0500001,-0.0725527,0.239245,-1,0,0,0,0,-1,0,-1,0} },
+    ["MintyGold"] = { mesh = "rbxassetid://4528424409", tex = "rbxassetid://133580134365239", sx = 1.11905, sy = 1.11905, sz = 1.11905, kind = "Gun", name = "Gold Minty", rarity = "Unique", itemid = 4753347636, mk = "MeshPart", grip = {0.0177417,0.282615,0.770003,-1,0,0,0,-1,0,0,0,1}, att = "CustomAttachment", acf = {-0.0500001,-0.0725527,0.239245,-1,0,0,0,0,-1,0,-1,0} },
+    ["MintySilver"] = { mesh = "rbxassetid://4528424409", tex = "rbxassetid://90324993702879", sx = 1.11905, sy = 1.11905, sz = 1.11905, kind = "Gun", name = "Silver Minty", rarity = "Unique", itemid = 4753346087, mk = "MeshPart", grip = {0.0177417,0.282615,0.770003,-1,0,0,0,-1,0,0,0,1}, att = "CustomAttachment", acf = {-0.0500001,-0.0725527,0.239245,-1,0,0,0,0,-1,0,-1,0} },
+    ["Nebula"] = { mesh = "rbxassetid://6596839942", tex = "rbxassetid://6256756879", sx = 1.15222, sy = 1.15222, sz = 1.15222, kind = "Knife", name = "Nebula", rarity = "Godly", itemid = 6598123521, mk = "MeshPart", grip = {9.53674e-07,-1.55,0,-1,0,0,0,1,0,0,0,-1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Nightblade"] = { mesh = "rbxassetid://103838505", tex = "rbxassetid://103838996", sx = 0.7, sy = 0.45, sz = 0.5, kind = "Knife", name = "Nightblade", rarity = "Godly", itemid = 475478854, mk = "SpecialMesh", grip = {0.0234361,-1.24887,0.06,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0.00606721,0.15099,0.0465335,0.999992,0.00281926,-0.00271514,-0.00304504,0.996195,-0.0870984,0.00245925,0.087106,0.996196} },
+    ["NikKnife"] = { mesh = "rbxassetid://305826272", tex = "rbxassetid://2533345412", sx = 1, sy = 1, sz = 1, kind = "Knife", name = "Nik's Scythe", rarity = "Ancient", itemid = 2533351841, mk = "SpecialMesh", grip = {0,-0.482422,0.319824,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Ocean_G"] = { mesh = "rbxassetid://13928587755", tex = "rbxassetid://13928590054", sx = 0.0489149, sy = 0.0489149, sz = 0.0489149, kind = "Gun", name = "Ocean", rarity = "Godly", itemid = 13945898892, mk = "MeshPart", grip = {4.76837e-07,-0.313025,0.724285,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0,-0.2,0.0899086,1,0,0,0,0.642763,0.766065,0,-0.766065,0.642763} },
+    ["OrangeSeer"] = { mesh = "rbxassetid://156092238", tex = "rbxassetid://3184063179", sx = 0.7, sy = 0.91, sz = 1, kind = "Knife", name = "Orange Seer", rarity = "Godly", itemid = 3184124504, mk = "SpecialMesh", grip = {0.061,-1,0.2,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Pearl_G"] = { mesh = "rbxassetid://18280804203", tex = "rbxassetid://18280805635", sx = 0.0430963, sy = 0.0430963, sz = 0.0430963, kind = "Gun", name = "Pearlshine", rarity = "Godly", itemid = 18322646152, mk = "MeshPart", grip = {0,-0.245422,0.622181,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0,-0.2,0.0899086,1,0,0,0,0.642763,0.766065,0,-0.766065,0.642763} },
+    ["Pearl_K"] = { mesh = "rbxassetid://18276861801", tex = "rbxassetid://18276866373", sx = 0.0697198, sy = 0.0697198, sz = 0.0697198, kind = "Knife", name = "Pearl", rarity = "Godly", itemid = 18322621319, mk = "MeshPart", grip = {0,-1.08937,0,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Peppermint"] = { mesh = "rbxassetid://6085025295", tex = "rbxassetid://6074789360", sx = 0.05928, sy = 0.05928, sz = 0.05928, kind = "Knife", name = "Peppermint", rarity = "Godly", itemid = 6085035357, mk = "MeshPart", grip = {2.38419e-07,-1.25,0,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Phantom2022"] = { mesh = "rbxassetid://11158775938", tex = "rbxassetid://11158776140", sx = 0.0689691, sy = 0.0689691, sz = 0.0689691, kind = "Knife", name = "Phantom", rarity = "Godly", itemid = 11229732037, mk = "MeshPart", grip = {0,-1,-0.1,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Phaser"] = { mesh = "rbxassetid://69486593", tex = "rbxassetid://69486519", sx = 0.8, sy = 0.8, sz = 0.8, kind = "Gun", name = "Phaser", rarity = "Classic", itemid = 196752144, mk = "SpecialMesh", grip = {0,-0.65,-0.3,1,0,0,0,0,-1,0,1,0}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Pixel"] = { mesh = "rbxassetid://361629844", tex = "rbxassetid://361630114", sx = 2, sy = 3, sz = 3, kind = "Knife", name = "Pixel", rarity = "Godly", itemid = 473573054, mk = "SpecialMesh", grip = {0.0409632,0.0228622,1.10536,1,0,0,0,0,1,0,-1,0}, att = "CustomAttachment", acf = {-0.00634003,0.0351667,-0.220734,0.998168,-0.0604927,-0.000748175,0.0060784,0.0879775,0.996104,-0.0601912,-0.994284,0.0881841}, snd = "rbxassetid://12222208" },
+    ["Plasmabeam"] = { mesh = "rbxassetid://9702755186", tex = "rbxassetid://10015208201", sx = 0.0435385, sy = 0.0435385, sz = 0.0435385, kind = "Gun", name = "Plasmabeam", rarity = "Godly", itemid = 10014717343, mk = "MeshPart", grip = {4.76837e-07,-0.366637,0.688645,1,0,0,0,0.999392,0.0348688,0,-0.0348688,0.999392}, att = "CustomAttachment", acf = {0.0642943,0.056468,0.191866,1,0,0,0,0.292319,0.956321,0,-0.956321,0.292319} },
+    ["Plasmablade"] = { mesh = "rbxassetid://9702732853", tex = "rbxassetid://10015130416", sx = 0.00161661, sy = 0.00161661, sz = 0.00161661, kind = "Knife", name = "Plasmablade", rarity = "Godly", itemid = 10014680882, mk = "MeshPart", grip = {0.00261497,-1.25,0.0499308,0.998632,0,0.0522932,0,1,0,-0.0522932,0,0.998632}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Prismatic"] = { mesh = "rbxassetid://5355753728", tex = "rbxassetid://5355747943", sx = 0.0654659, sy = 0.0654659, sz = 0.0654659, kind = "Knife", name = "Prismatic", rarity = "Godly", itemid = 5360359935, mk = "MeshPart", grip = {-1.4117e-06,-1.2,-1.49012e-08,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Pumpking"] = { mesh = "rbxassetid://94840342", tex = "rbxassetid://1133078553", sx = 0.45, sy = 0.45, sz = 0.45, kind = "Knife", name = "Pumpking", rarity = "Godly", itemid = 1138143590, mk = "SpecialMesh", grip = {0,-1.48171,0.0448484,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["PurpleSeer"] = { mesh = "rbxassetid://156092238", tex = "rbxassetid://3184063317", sx = 0.7, sy = 0.91, sz = 1, kind = "Knife", name = "Purple Seer", rarity = "Godly", itemid = 3184125244, mk = "SpecialMesh", grip = {0.061,-1,0.2,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Rainbow_G"] = { mesh = "rbxassetid://12921221200", tex = "rbxassetid://12921231088", sx = 0.0518927, sy = 0.0518927, sz = 0.0518927, kind = "Gun", name = "Rainbow Gun", rarity = "Godly", itemid = 12966354606, mk = "MeshPart", grip = {4.76837e-07,-0.313025,0.724285,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0,-0.2,0.0899086,1,0,0,0,0.642763,0.766065,0,-0.766065,0.642763} },
+    ["Rainbow_K"] = { mesh = "rbxassetid://12921240966", tex = "rbxassetid://12921241867", sx = 0.065222, sy = 0.065222, sz = 0.065222, kind = "Knife", name = "Rainbow", rarity = "Godly", itemid = 12966184630, mk = "MeshPart", grip = {0,-1.18239,-0.0377426,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Raygun"] = { mesh = "rbxassetid://115447220952926", tex = "rbxassetid://127881437685243", sx = 0.0471077, sy = 0.0471077, sz = 0.0471077, kind = "Gun", name = "Raygun", rarity = "Godly", itemid = 139431943195380, mk = "MeshPart", grip = {2.86102e-06,-0.324906,0.504986,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0,-0.2,0.0899086,1,0,0,0,0.642763,0.766065,0,-0.766065,0.642763}, snd = "rbxassetid://76985543647435", spd = 1.4, br = 0, bg = 1, bb = 0, bw = 0.2 },
+    ["RaygunBronze"] = { mesh = "rbxassetid://115447220952926", tex = "rbxassetid://95710988105793", sx = 0.0471077, sy = 0.0471077, sz = 0.0471077, kind = "Gun", name = "Bronze Raygun", rarity = "Unique", itemid = 139431943195380, mk = "MeshPart", grip = {2.86102e-06,-0.324906,0.504986,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0,-0.2,0.0899086,1,0,0,0,0.642763,0.766065,0,-0.766065,0.642763}, snd = "rbxassetid://76985543647435", spd = 1.4, br = 1, bg = 0.392157, bb = 0, bw = 0.2 },
+    ["RaygunChroma"] = { mesh = "rbxassetid://115447220952926", tex = "rbxassetid://127881437685243", sx = 0.047203, sy = 0.047203, sz = 0.047203, kind = "Gun", name = "Raygun", rarity = "Godly", itemid = 139431943195380, mk = "SpecialMesh", grip = {2.86102e-06,-0.324906,0.504986,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0,-0.2,0.0899086,1,0,0,0,0.642763,0.766065,0,-0.766065,0.642763}, snd = "rbxassetid://76985543647435", spd = 1.6, br = 1, bg = 0, bb = 0.0156863, bw = 0.2 },
+    ["RaygunGold"] = { mesh = "rbxassetid://115447220952926", tex = "rbxassetid://77180826972361", sx = 0.0471077, sy = 0.0471077, sz = 0.0471077, kind = "Gun", name = "Gold Raygun", rarity = "Unique", itemid = 139431943195380, mk = "MeshPart", grip = {2.86102e-06,-0.324906,0.504986,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0,-0.2,0.0899086,1,0,0,0,0.642763,0.766065,0,-0.766065,0.642763}, snd = "rbxassetid://76985543647435", spd = 1.4, br = 1, bg = 0.823529, bb = 0.156863, bw = 0.2 },
+    ["RaygunRed"] = { mesh = "rbxassetid://115447220952926", tex = "rbxassetid://140527708015963", sx = 0.0471077, sy = 0.0471077, sz = 0.0471077, kind = "Gun", name = "Red Raygun", rarity = "Unique", itemid = 132354489228618, mk = "MeshPart", grip = {2.86102e-06,-0.324906,0.504986,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0,-0.2,0.0899086,1,0,0,0,0.642763,0.766065,0,-0.766065,0.642763}, snd = "rbxassetid://76985543647435", spd = 1.4, br = 1, bg = 0, bb = 0, bw = 0.2 },
+    ["RaygunSilver"] = { mesh = "rbxassetid://115447220952926", tex = "rbxassetid://138772116957894", sx = 0.0471077, sy = 0.0471077, sz = 0.0471077, kind = "Gun", name = "Silver Raygun", rarity = "Unique", itemid = 139431943195380, mk = "MeshPart", grip = {2.86102e-06,-0.324906,0.504986,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0,-0.2,0.0899086,1,0,0,0,0.642763,0.766065,0,-0.766065,0.642763}, snd = "rbxassetid://76985543647435", spd = 1.4, br = 0.784314, bg = 0.784314, bb = 1, bw = 0.2 },
+    ["Reaver_Ancient"] = { mesh = "rbxassetid://7774148738", tex = "rbxassetid://93300711960239", sx = 0.272558, sy = 0.272558, sz = 0.272558, kind = "Knife", name = "Reaver", rarity = "Ancient", itemid = 7791640819, mk = "MeshPart", grip = {0,0,0,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["RedHallow"] = { mesh = "rbxassetid://179155055", tex = "rbxassetid://127350385960219", sx = 0.57, sy = 0.57, sz = 0.57, kind = "Knife", name = "Red Hallow", rarity = "Unique", itemid = 2511343130, mk = "SpecialMesh", grip = {0,-0.953644,0.0308308,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["RedIceblaster"] = { mesh = "rbxassetid://6125828567", tex = "rbxassetid://6246951385", sx = 1, sy = 1, sz = 1, kind = "Gun", name = "Red Iceblaster", rarity = "Unique", itemid = 6404168049, mk = "MeshPart", grip = {-0.00846958,-0.700001,-0.546006,1,0,0,0,0,-1,0,1,0}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["RedIcebreaker"] = { mesh = "rbxassetid://6124173614", tex = "rbxassetid://6237994207", sx = 0.968497, sy = 0.968497, sz = 0.968497, kind = "Knife", name = "Red Icebreaker", rarity = "Unique", itemid = 6404129111, mk = "MeshPart", grip = {0,-0.95,0,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["RedLuger"] = { mesh = "rbxassetid://95356090", tex = "rbxassetid://126534866", sx = 1.8, sy = 1.8, sz = 1.8, kind = "Gun", name = "Red Luger", rarity = "Godly", itemid = 332044583, mk = "SpecialMesh", grip = {0,-0.206,0.5,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0.150001,0.0383508,0.333212,1,0,0,0,0,1,0,-1,0} },
+    ["RedSeer"] = { mesh = "rbxassetid://156092238", tex = "rbxassetid://3184063443", sx = 0.7, sy = 0.91, sz = 1, kind = "Knife", name = "Red Seer", rarity = "Godly", itemid = 3184122829, mk = "SpecialMesh", grip = {0.061,-1,0.2,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Sakura_K"] = { mesh = "rbxassetid://12307707430", tex = "rbxassetid://12307707797", sx = 0.0741183, sy = 0.0741183, sz = 0.0741183, kind = "Knife", name = "Sakura", rarity = "Godly", itemid = 12339366064, mk = "MeshPart", grip = {0.00698853,-1.25001,-0.0497513,0.997562,0,-0.0697919,0,1,0,0.0697919,0,0.997562}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Saw"] = { mesh = "rbxassetid://168119698", tex = "rbxassetid://168119736", sx = 0.5, sy = 0.5, sz = 0.55, kind = "Knife", name = "Saw", rarity = "Godly", itemid = 235381341, mk = "SpecialMesh", grip = {-0.1,-1.1,0.2,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["SawChroma"] = { mesh = "rbxassetid://168119698", tex = "rbxassetid://3171086347", sx = 0.5, sy = 0.5, sz = 0.55, kind = "Knife", name = "Saw", rarity = "Godly", itemid = 3187392992, mk = "SpecialMesh", grip = {-0.1,-1.1,0.2,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Scythe"] = { mesh = "rbxassetid://305826272", tex = "rbxassetid://2511673515", sx = 1, sy = 1, sz = 1, kind = "Knife", name = "Batwing", rarity = "Ancient", itemid = 2511791893, mk = "SpecialMesh", grip = {0,-0.851566,0.310403,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["SeerChroma"] = { mesh = "rbxassetid://156092238", tex = "rbxassetid://3184059718", sx = 0.7, sy = 0.91, sz = 1, kind = "Knife", name = "Seer", rarity = "Godly", itemid = 3184125538, mk = "SpecialMesh", grip = {0.061,-1,0.2,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["ShadowKnife"] = { mesh = "rbxassetid://86297695", tex = "rbxassetid://86290910", sx = 0.4, sy = 0.2, sz = 0.25, kind = "Knife", name = "Shadow", rarity = "Classic", itemid = 474030882, mk = "SpecialMesh", grip = {0,0,-0.9,0,0,1,1,0,0,0,1,0}, att = "CustomAttachment", acf = {0.0174751,0.00359154,0.110369,-5.96046e-07,0.0871879,0.996192,1,6.16056e-07,5.44407e-07,-5.66244e-07,0.996192,-0.0871879} },
+    ["Shark"] = { mesh = "rbxassetid://118269783", tex = "rbxassetid://203858007", sx = 0.3, sy = 0.43, sz = 0.4, kind = "Gun", name = "Shark", rarity = "Godly", itemid = 203858533, mk = "SpecialMesh", grip = {0,-0.5,0.33,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0.150001,-0.243558,0.230608,1,0,0,0,0,1,0,-1,0} },
+    ["SharkChroma"] = { mesh = "rbxassetid://118269783", tex = "rbxassetid://3171214838", sx = 0.3, sy = 0.43, sz = 0.4, kind = "Gun", name = "Shark", rarity = "Godly", itemid = 3187395738, mk = "SpecialMesh", grip = {0,-0.5,0.33,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0.150001,-0.243558,0.230608,1,0,0,0,0,1,0,-1,0} },
+    ["SharkSeeker"] = { mesh = "rbxassetid://6967743598", tex = "rbxassetid://116456411083958", sx = 0.747508, sy = 0.747508, sz = 0.747508, kind = "Gun", name = "SharkSeeker", rarity = "Unique", itemid = 6967771328, mk = "MeshPart", grip = {0.100067,-0.460144,-0.500244,1,0,0,0,0,-1,0,1,0}, att = "CustomAttachment", acf = {0.150013,-0.132543,-0.259675,1,-9.02003e-06,-8.58495e-05,-9.02003e-06,0.978163,-0.207842,8.58495e-05,0.207842,0.978163} },
+    ["SilverCandy"] = { mesh = "rbxassetid://19040337", tex = "rbxassetid://121270219768463", sx = 1.1, sy = 1.4, sz = 1.1, kind = "Knife", name = "Silver Candy", rarity = "Unique", itemid = 1520190188, mk = "SpecialMesh", grip = {0.0770696,0.794289,0,-4.98295e-05,1.04494e-06,1,-0.0418635,-0.999123,-1.04494e-06,0.999123,-0.0418635,4.98891e-05}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["SilverHallow"] = { mesh = "rbxassetid://179155055", tex = "rbxassetid://89776718839618", sx = 0.57, sy = 0.57, sz = 0.57, kind = "Knife", name = "Silver Hallow", rarity = "Unique", itemid = 2511341094, mk = "SpecialMesh", grip = {0,-0.953644,0.0308308,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["SilverHarvester"] = { mesh = "rbxassetid://7775027413", tex = "rbxassetid://135754701701228", sx = 0.0507252, sy = 0.0507252, sz = 0.0507252, kind = "Gun", name = "Silver Harvester", rarity = "Unique", itemid = 8194217388, mk = "MeshPart", grip = {0,-0.510937,0.34054,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0.129903,2.22922e-06,0.075002,2.05636e-05,-0.5,-0.866025,1,-4.04856e-05,4.71192e-05,-5.86212e-05,-0.866025,0.5}, snd = "rbxassetid://7808472682", spd = 1.4, br = 0.754406, bg = 0.756634, bb = 0.717739, bw = 0.2 },
+    ["SilverIceblaster"] = { mesh = "rbxassetid://6125828567", tex = "rbxassetid://6246950589", sx = 1, sy = 1, sz = 1, kind = "Gun", name = "Silver Iceblaster", rarity = "Unique", itemid = 6404166698, mk = "MeshPart", grip = {-0.00846958,-0.700001,-0.546006,1,0,0,0,0,-1,0,1,0}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["SilverIcebreaker"] = { mesh = "rbxassetid://6124173614", tex = "rbxassetid://6237992602", sx = 0.968497, sy = 0.968497, sz = 0.968497, kind = "Knife", name = "Silver Icebreaker", rarity = "Unique", itemid = 6404126280, mk = "MeshPart", grip = {0,-0.95,0,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["SilverSugar"] = { mesh = "rbxassetid://101086719", tex = "rbxassetid://94596753362122", sx = 0.5, sy = 0.5, sz = 0.5, kind = "Gun", name = "Silver Sugar", rarity = "Unique", itemid = 3215261680, mk = "SpecialMesh", grip = {-0.1,0.537018,0.851522,-1,0,0,0,-1,0,0,0,1}, att = "CustomAttachment", acf = {-0.0999983,0.282317,0.307193,-1,0,0,0,-0.0871315,-0.996197,0,-0.996197,0.0871315} },
+    ["SilverVampiresEdge"] = { mesh = "rbxassetid://5841895234", tex = "rbxassetid://93427229045342", sx = 0.067029, sy = 0.067029, sz = 0.067029, kind = "Knife", name = "Silver Vamp's Edge", rarity = "Unique", itemid = 6084840560, mk = "MeshPart", grip = {0.0177402,-1.31739,0.0700035,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Slasher"] = { mesh = "rbxassetid://283709822", tex = "rbxassetid://313894904", sx = 0.45, sy = 0.45, sz = 0.45, kind = "Knife", name = "Slasher", rarity = "Godly", itemid = 315506122, mk = "SpecialMesh", grip = {0,-1.1,0,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["SlasherChroma"] = { mesh = "rbxassetid://283709822", tex = "rbxassetid://3171107559", sx = 0.45, sy = 0.45, sz = 0.45, kind = "Knife", name = "Slasher", rarity = "Godly", itemid = 3187393285, mk = "SpecialMesh", grip = {0,-1.1,0,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Snowcannon"] = { mesh = "rbxassetid://99836890880541", tex = "rbxassetid://122392330922281", sx = 0.0499913, sy = 0.0499913, sz = 0.0499913, kind = "Gun", name = "Snowcannon", rarity = "Godly", itemid = 129186939023729, mk = "MeshPart", grip = {0,-0.0631877,0.533081,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0,0,0.0899086,1,0,0,0,0.642763,0.766065,0,-0.766065,0.642763}, snd = "rbxassetid://138706272607549", spd = 1.4, br = 1, bg = 1, bb = 1, bw = 0.5 },
+    ["SnowcannonChroma"] = { mesh = "rbxassetid://99836890880541", tex = "rbxassetid://122392330922281", sx = 0.0496382, sy = 0.0496382, sz = 0.0496382, kind = "Gun", name = "Snowcannon", rarity = "Godly", itemid = 129186939023729, mk = "SpecialMesh", grip = {0,-0.0631877,0.533081,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0,-0.251504,0.113062,1,0,0,0,0.642763,0.766065,0,-0.766065,0.642763}, snd = "rbxassetid://138706272607549", spd = 1.4, br = 1, bg = 0, bb = 0.0156863, bw = 0.5 },
+    ["SnowDagger"] = { mesh = "rbxassetid://140633396635861", tex = "rbxassetid://77812964601215", sx = 0.0598018, sy = 0.0598018, sz = 0.0598018, kind = "Knife", name = "Snow Dagger", rarity = "Godly", itemid = 95328449981238, mk = "MeshPart", grip = {0,-0.811623,-0.0925598,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["SnowDaggerChroma"] = { mesh = "rbxassetid://140633396635861", tex = "rbxassetid://77812964601215", sx = 0.0597824, sy = 0.0597823, sz = 0.0597824, kind = "Knife", name = "Snow Dagger", rarity = "Godly", itemid = 95328449981238, mk = "SpecialMesh", grip = {0,-0.812,-0.093,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Snowflake"] = { mesh = "rbxassetid://582120569", tex = "rbxassetid://582120836", sx = 0.3, sy = 0.5, sz = 0.5, kind = "Knife", name = "Snowflake", rarity = "Godly", itemid = 1268932977, mk = "SpecialMesh", grip = {-0.0485067,-1.32605,-0.140247,-0.998247,0,-0.059191,0,1,0,0.059191,0,-0.998247}, att = "CustomAttachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1}, snd = "rbxassetid://12222208" },
+    ["Snowstorm"] = { mesh = "rbxassetid://86944837615327", tex = "rbxassetid://84853425379784", sx = 0.07704, sy = 0.07704, sz = 0.07704, kind = "Knife", name = "Snowstorm", rarity = "Godly", itemid = 70973050894155, mk = "MeshPart", grip = {0,-1.24664,-0.20897,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["SnowstormChroma"] = { mesh = "rbxassetid://86944837615327", tex = "rbxassetid://86253759560362", sx = 0.0770485, sy = 0.0770485, sz = 0.0770485, kind = "Knife", name = "Snowstorm", rarity = "Godly", itemid = 70973050894155, mk = "SpecialMesh", grip = {0,-1.247,-0.209,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Sorry"] = { mesh = "rbxassetid://121944778", tex = "rbxassetid://162016526", sx = 1, sy = 1, sz = 1, kind = "Knife", name = "Corrupt", rarity = "Unique", itemid = 197879343, mk = "SpecialMesh", grip = {0,-1,-0.1,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Spectre2022"] = { mesh = "rbxassetid://11165536294", tex = "rbxassetid://11165715120", sx = 0.0519647, sy = 0.0519647, sz = 0.0519647, kind = "Gun", name = "Spectre", rarity = "Godly", itemid = 11229779932, mk = "MeshPart", grip = {-9.53674e-07,-0.400002,0.85001,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Spider"] = { mesh = "rbxassetid://302165984", tex = "rbxassetid://315122091", sx = 0.55, sy = 0.57, sz = 0.52, kind = "Knife", name = "Spider", rarity = "Godly", itemid = 473571549, mk = "SpecialMesh", grip = {0.025,0,1.23,1,0,0,0,0,1,0,-1,0}, att = "CustomAttachment", acf = {-0.00147438,0.0873165,-0.121957,0.998168,-0.0604927,-0.000748175,0.0060784,0.0879775,0.996104,-0.0601912,-0.994284,0.0881841} },
+    ["Sugar"] = { mesh = "rbxassetid://101086719", tex = "rbxassetid://101086650", sx = 0.5, sy = 0.5, sz = 0.5, kind = "Gun", name = "Sugar", rarity = "Godly", itemid = 332848695, mk = "SpecialMesh", grip = {-0.1,0.537018,0.851522,-1,0,0,0,-1,0,0,0,1}, att = "CustomAttachment", acf = {-0.0999983,0.282317,0.307193,-1,0,0,0,-0.0871315,-0.996197,0,-0.996197,0.0871315} },
+    ["SunsetGun"] = { mesh = "rbxassetid://109742397574153", tex = "rbxassetid://71731808219690", sx = 0.045846, sy = 0.045846, sz = 0.045846, kind = "Gun", name = "Sunrise", rarity = "Godly", itemid = 129480661108374, mk = "SpecialMesh", grip = {0,-0.312398,0.598953,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["SunsetGunChroma"] = { mesh = "rbxassetid://109742397574153", tex = "rbxassetid://71731808219690", sx = 0.045846, sy = 0.045846, sz = 0.045846, kind = "Gun", name = "Sunrise", rarity = "Godly", itemid = 129480661108374, mk = "SpecialMesh", grip = {0,-0.312398,0.598953,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["SunsetKnife"] = { mesh = "rbxassetid://137082284051764", tex = "rbxassetid://93782017269677", sx = 0.0739118, sy = 0.0739118, sz = 0.0739118, kind = "Knife", name = "Sunset", rarity = "Godly", itemid = 103526268515240, mk = "SpecialMesh", grip = {0,-1.19981,-0.0379448,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["SunsetKnifeChroma"] = { mesh = "rbxassetid://137082284051764", tex = "rbxassetid://93782017269677", sx = 0.074, sy = 0.074, sz = 0.074, kind = "Knife", name = "Sunset", rarity = "Godly", itemid = 103526268515240, mk = "SpecialMesh", grip = {0,-1.19981,-0.0379448,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Sweet"] = { mesh = "rbxassetid://88250692342609", tex = "rbxassetid://75844398224824", sx = 0.0690688, sy = 0.0690688, sz = 0.0690688, kind = "Knife", name = "Sweet", rarity = "Godly", itemid = 126937716954396, mk = "MeshPart", grip = {0,-1,-0.0851784,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["SweetChroma"] = { mesh = "rbxassetid://88250692342609", tex = "rbxassetid://120707737118924", sx = 0.0691317, sy = 0.0691317, sz = 0.0691317, kind = "Knife", name = "Sweet", rarity = "Godly", itemid = 126937716954396, mk = "SpecialMesh", grip = {0,-1,-0.0851784,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["SwirlyAxe"] = { mesh = "rbxassetid://8293463844", tex = "rbxassetid://8293464070", sx = 0.0579297, sy = 0.0579297, sz = 0.0579297, kind = "Knife", name = "Swirly Axe", rarity = "Ancient", itemid = 8304801000, mk = "MeshPart", grip = {0,-1.37884,-0.128277,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["SwirlyAxeBlue"] = { mesh = "rbxassetid://8293463844", tex = "rbxassetid://104936887740570", sx = 0.0579297, sy = 0.0579297, sz = 0.0579297, kind = "Knife", name = "Blue Swirly", rarity = "Unique", itemid = 9552048857, mk = "MeshPart", grip = {0,-1.37884,-0.128277,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["SwirlyAxeBronze"] = { mesh = "rbxassetid://8293463844", tex = "rbxassetid://72640876732961", sx = 0.0579297, sy = 0.0579297, sz = 0.0579297, kind = "Knife", name = "Bronze Swirly", rarity = "Unique", itemid = 9552050165, mk = "MeshPart", grip = {0,-1.37884,-0.128277,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["SwirlyAxeGold"] = { mesh = "rbxassetid://8293463844", tex = "rbxassetid://114259248231480", sx = 0.0579297, sy = 0.0579297, sz = 0.0579297, kind = "Knife", name = "Gold Swirly", rarity = "Unique", itemid = 9552054920, mk = "MeshPart", grip = {0,-1.37884,-0.128277,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["SwirlyAxeSilver"] = { mesh = "rbxassetid://8293463844", tex = "rbxassetid://130265773868655", sx = 0.0579297, sy = 0.0579297, sz = 0.0579297, kind = "Knife", name = "Silver Swirly", rarity = "Unique", itemid = 9552051805, mk = "MeshPart", grip = {0,-1.37884,-0.128277,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["SwirlyBlade"] = { mesh = "rbxassetid://8302964090", tex = "rbxassetid://8302965681", sx = 0.0669408, sy = 0.0669408, sz = 0.0669408, kind = "Knife", name = "Swirly Blade", rarity = "Godly", itemid = 8304805693, mk = "MeshPart", grip = {0,-1.37884,-0.128277,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["SwirlyGun"] = { mesh = "rbxassetid://8310911339", tex = "rbxassetid://8293539377", sx = 1, sy = 1, sz = 1, kind = "Gun", name = "Swirly Gun", rarity = "Godly", itemid = 8305264097, mk = "MeshPart", grip = {0,-0.7,-0.3,1,0,0,0,0,-1,0,1,0}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["SwirlyGunBlue"] = { mesh = "rbxassetid://8310911339", tex = "rbxassetid://128080442870136", sx = 1, sy = 1, sz = 1, kind = "Gun", name = "Blue Swirly", rarity = "Unique", itemid = 9552060741, mk = "MeshPart", grip = {0,-1.0327,-0.184568,1,0,0,0,0.00986373,-0.999951,0,0.999951,0.00986373}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["SwirlyGunBronze"] = { mesh = "rbxassetid://8310911339", tex = "rbxassetid://131739931967450", sx = 1, sy = 1, sz = 1, kind = "Gun", name = "Bronze Swirly", rarity = "Unique", itemid = 9552063524, mk = "MeshPart", grip = {0,-1.0327,-0.184568,1,0,0,0,0.00986373,-0.999951,0,0.999951,0.00986373}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["SwirlyGunChroma"] = { mesh = "rbxassetid://8310911339", tex = "rbxassetid://8320249073", sx = 1, sy = 1, sz = 1, kind = "Gun", name = "Swirly Gun", rarity = "Godly", itemid = 8311393414, mk = "SpecialMesh", grip = {0,-0.7,-0.3,1,0,0,0,0,-1,0,1,0}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["SwirlyGunGold"] = { mesh = "rbxassetid://8310911339", tex = "rbxassetid://86525853241824", sx = 1, sy = 1, sz = 1, kind = "Gun", name = "Gold Swirly", rarity = "Unique", itemid = 9552065167, mk = "MeshPart", grip = {0,-1.0327,-0.184568,1,0,0,0,0.00986373,-0.999951,0,0.999951,0.00986373}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["SwirlyGunSilver"] = { mesh = "rbxassetid://8310911339", tex = "rbxassetid://136221464386403", sx = 1, sy = 1, sz = 1, kind = "Gun", name = "Silver Swirly", rarity = "Unique", itemid = 9552064240, mk = "MeshPart", grip = {0,-1.0327,-0.184568,1,0,0,0,0.00986373,-0.999951,0,0.999951,0.00986373}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Synthwave_Ancient"] = { mesh = "rbxassetid://108638551470204", tex = "rbxassetid://84281380230931", sx = 0.0853938, sy = 0.0853938, sz = 0.0853938, kind = "Knife", name = "Synthwave", rarity = "Ancient", itemid = 133828016595037, mk = "SpecialMesh", grip = {0,-0.900002,0.400002,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Synthwave_Blue"] = { mesh = "rbxassetid://108638551470204", tex = "rbxassetid://73646848153331", sx = 0.0853938, sy = 0.0853938, sz = 0.0853938, kind = "Knife", name = "Blue Synthwave", rarity = "Unique", itemid = 122762984016505, mk = "SpecialMesh", grip = {0,-0.900002,0.400002,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Synthwave_Bronze"] = { mesh = "rbxassetid://108638551470204", tex = "rbxassetid://127127222066235", sx = 0.0853938, sy = 0.0853938, sz = 0.0853938, kind = "Knife", name = "Bronze Synthwave", rarity = "Unique", itemid = 72230744607038, mk = "SpecialMesh", grip = {0,-0.900002,0.400002,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Synthwave_Gold"] = { mesh = "rbxassetid://108638551470204", tex = "rbxassetid://138590993593024", sx = 0.0853938, sy = 0.0853938, sz = 0.0853938, kind = "Knife", name = "Gold Synthwave", rarity = "Unique", itemid = 138834911796124, mk = "SpecialMesh", grip = {0,-0.900002,0.400002,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Synthwave_Silver"] = { mesh = "rbxassetid://108638551470204", tex = "rbxassetid://123410713974388", sx = 0.0853938, sy = 0.0853938, sz = 0.0853938, kind = "Knife", name = "Silver Synthwave", rarity = "Unique", itemid = 103455022994358, mk = "SpecialMesh", grip = {0,-0.900002,0.400002,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["TheSeer"] = { mesh = "rbxassetid://156092238", tex = "rbxassetid://156092253", sx = 0.7, sy = 0.91, sz = 1, kind = "Knife", name = "Seer", rarity = "Godly", itemid = 198441783, mk = "SpecialMesh", grip = {0.061,-1,0.2,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Tides"] = { mesh = "rbxassetid://238314382", tex = "rbxassetid://238314431", sx = 0.7, sy = 0.9, sz = 0.7, kind = "Knife", name = "Tides", rarity = "Godly", itemid = 473569625, mk = "SpecialMesh", grip = {-0.00129008,-0.0207807,1.27181,1,0,0,0,0,1,0,-1,0}, att = "CustomAttachment", acf = {-0.0034008,0.12727,-0.215154,0.99799,-0.0632672,-0.00356949,0.00362949,0.000833333,0.999993,-0.0632638,-0.997996,0.00106129}, snd = "rbxassetid://96667910" },
+    ["TidesChroma"] = { mesh = "rbxassetid://238314382", tex = "rbxassetid://3171168641", sx = 0.7, sy = 0.9, sz = 0.7, kind = "Knife", name = "Tides", rarity = "Godly", itemid = 3187394934, mk = "SpecialMesh", grip = {-0.00129008,-0.0207807,1.27181,1,0,0,0,0,1,0,-1,0}, att = "CustomAttachment", acf = {-0.0034008,0.12727,-0.215154,0.99799,-0.0632672,-0.00356949,0.00362949,0.000833333,0.999993,-0.0632638,-0.997996,0.00106129}, snd = "rbxassetid://96667910" },
+    ["TimeKnife"] = { mesh = "rbxassetid://70990583", tex = "rbxassetid://70990591", sx = 0.5, sy = 0.8, sz = 0.6, kind = "Knife", name = "Prince", rarity = "Classic", itemid = 473575049, mk = "SpecialMesh", grip = {0,0,-0.9,0,0,1,1,0,0,0,1,0}, att = "CustomAttachment", acf = {0.0869875,-0.00751591,0.121968,0.0420246,0.0839162,0.995586,0.995594,-0.0871232,-0.0346815,0.0838284,0.992657,-0.0872077} },
+    ["TravelerAxe"] = { mesh = "rbxassetid://15057341638", tex = "rbxassetid://15057460725", sx = 0.06812, sy = 0.06812, sz = 0.06812, kind = "Knife", name = "Traveler's Axe", rarity = "Ancient", itemid = 15070870271, mk = "MeshPart", grip = {0,-1.06253,0.209976,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["TravelerAxeBronze"] = { mesh = "rbxassetid://15057341638", tex = "rbxassetid://132387132630890", sx = 0.06812, sy = 0.06812, sz = 0.06812, kind = "Knife", name = "Bronze Traveler's", rarity = "Unique", itemid = 15695407020, mk = "MeshPart", grip = {0,-1.06253,0.209976,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["TravelerAxeGold"] = { mesh = "rbxassetid://15057341638", tex = "rbxassetid://130867860442100", sx = 0.06812, sy = 0.06812, sz = 0.06812, kind = "Knife", name = "Gold Traveler's", rarity = "Unique", itemid = 15695408631, mk = "MeshPart", grip = {0,-1.06253,0.209976,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["TravelerAxeRed"] = { mesh = "rbxassetid://15057341638", tex = "rbxassetid://80712779531954", sx = 0.06812, sy = 0.06812, sz = 0.06812, kind = "Knife", name = "Red Traveler's", rarity = "Unique", itemid = 15695405379, mk = "MeshPart", grip = {0,-1.06253,0.209976,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["TravelerAxeSilver"] = { mesh = "rbxassetid://15057341638", tex = "rbxassetid://96319320406960", sx = 0.06812, sy = 0.06812, sz = 0.06812, kind = "Knife", name = "Silver Traveler's", rarity = "Unique", itemid = 15695407742, mk = "MeshPart", grip = {0,-1.06253,0.209976,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["TravelerGun"] = { mesh = "rbxassetid://15090814396", tex = "rbxassetid://15090814672", sx = 0.049101, sy = 0.049101, sz = 0.049101, kind = "Gun", name = "Traveler's Gun", rarity = "Godly", itemid = 15091442039, mk = "MeshPart", grip = {0,-0.327408,0.66172,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["TravelerGunChroma"] = { mesh = "rbxassetid://15090814396", tex = "rbxassetid://15090814672", sx = 0.0499, sy = 0.0499, sz = 0.0499, kind = "Gun", name = "Traveler's Gun", rarity = "Godly", itemid = 15097897227, mk = "SpecialMesh", grip = {0,-0.327408,0.66172,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Treat"] = { mesh = "rbxassetid://135790480817772", tex = "rbxassetid://108067764674565", sx = 0.0538993, sy = 0.0538993, sz = 0.0538993, kind = "Gun", name = "Treat", rarity = "Godly", itemid = 131626924640663, mk = "MeshPart", grip = {0,-0.217681,0.510811,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0,-0.2,0.0899086,1,0,0,0,0.642763,0.766065,0,-0.766065,0.642763} },
+    ["TreatChroma"] = { mesh = "rbxassetid://135790480817772", tex = "rbxassetid://86649236464456", sx = 0.0538449, sy = 0.0538449, sz = 0.0538449, kind = "Gun", name = "Treat", rarity = "Godly", itemid = 131626924640663, mk = "SpecialMesh", grip = {0,-0.217681,0.510811,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0,-0.2,0.0899086,1,0,0,0,0.642763,0.766065,0,-0.766065,0.642763} },
+    ["TreeGun2023"] = { mesh = "rbxassetid://15408863676", tex = "rbxassetid://15408849730", sx = 0.0204573, sy = 0.0204573, sz = 0.0204573, kind = "Gun", name = "Evergun", rarity = "Godly", itemid = 15682703596, mk = "MeshPart", grip = {0,-0.399999,0.700001,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0,-0.2,0.0899086,1,0,0,0,0.642763,0.766065,0,-0.766065,0.642763} },
+    ["TreeGun2023Chroma"] = { mesh = "rbxassetid://15408863676", tex = "", sx = 0.021, sy = 0.021, sz = 0.0205, kind = "Gun", name = "Evergun", rarity = "Godly", itemid = 15682703596, mk = "SpecialMesh", grip = {0,-0.399999,0.700001,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0,-0.2,0.0899086,1,0,0,0,0.642763,0.766065,0,-0.766065,0.642763} },
+    ["TreeKnife2023"] = { mesh = "rbxassetid://15408280573", tex = "rbxassetid://15408244684", sx = 0.00460388, sy = 0.00460388, sz = 0.00460388, kind = "Knife", name = "Evergreen", rarity = "Godly", itemid = 15667157715, mk = "SpecialMesh", grip = {0,-1.78239,-0.0377426,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["TreeKnife2023Chroma"] = { mesh = "rbxassetid://15408280573", tex = "", sx = 0.00460388, sy = 0.00460388, sz = 0.00460388, kind = "Knife", name = "Evergreen", rarity = "Godly", itemid = 15694110573, mk = "SpecialMesh", grip = {0,-1.78239,-0.0377426,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Turkey2023"] = { mesh = "rbxassetid://15320557481", tex = "rbxassetid://15320558272", sx = 0.056, sy = 0.056, sz = 0.056, kind = "Knife", name = "Turkey", rarity = "Godly", itemid = 15413149176, mk = "SpecialMesh", grip = {0,-0.869298,-0.00832939,0.29273,0,-0.956195,0,1,0,0.956195,0,0.29273}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1}, snd = "rbxassetid://22593942", spd = 2 },
+    ["UFOKnife"] = { mesh = "rbxassetid://86649405964534", tex = "rbxassetid://94763497877100", sx = 0.0758249, sy = 0.0758249, sz = 0.0758249, kind = "Knife", name = "Alienbeam", rarity = "Godly", itemid = 77607127867154, mk = "MeshPart", grip = {0,-1.33999,-0.0485134,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["UFOKnifeChroma"] = { mesh = "rbxassetid://86649405964534", tex = "rbxassetid://94763497877100", sx = 0.0769716, sy = 0.0769716, sz = 0.0769716, kind = "Knife", name = "Alienbeam", rarity = "Godly", itemid = 77607127867154, mk = "SpecialMesh", grip = {0,-1.33999,-0.0485134,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["VampireAxe"] = { mesh = "rbxassetid://92263601594064", tex = "rbxassetid://73008954478338", sx = 0.0725499, sy = 0.0725499, sz = 0.0725499, kind = "Knife", name = "Vampire's Axe", rarity = "Ancient", itemid = 130837676383567, mk = "MeshPart", grip = {0,-0.662537,0.230433,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["VampireAxe_Gold"] = { mesh = "rbxassetid://92263601594064", tex = "rbxassetid://74854973007045", sx = 0.0725499, sy = 0.0725499, sz = 0.0725499, kind = "Knife", name = "Gold Vampire's Axe", rarity = "Unique", itemid = 130837676383567, mk = "MeshPart", grip = {0,-0.662537,0.230433,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["VampireAxe_Purple"] = { mesh = "rbxassetid://92263601594064", tex = "rbxassetid://105697888796687", sx = 0.0725499, sy = 0.0725499, sz = 0.0725499, kind = "Knife", name = "Purple Vampire's Axe", rarity = "Unique", itemid = 130837676383567, mk = "MeshPart", grip = {0,-0.662537,0.230433,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["VampireAxe_Silver"] = { mesh = "rbxassetid://92263601594064", tex = "rbxassetid://134673784441932", sx = 0.0725499, sy = 0.0725499, sz = 0.0725499, kind = "Knife", name = "Silver Vampire's Axe", rarity = "Unique", itemid = 130837676383567, mk = "MeshPart", grip = {0,-0.662537,0.230433,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["VampireGun"] = { mesh = "rbxassetid://126591885289479", tex = "rbxassetid://104946799389637", sx = 0.0482543, sy = 0.0482543, sz = 0.0482543, kind = "Gun", name = "Vampire's Gun", rarity = "Godly", itemid = 90274872705656, mk = "MeshPart", grip = {0,-0.355123,0.703253,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0,-0.2,0.0899086,1,0,0,0,0.642763,0.766065,0,-0.766065,0.642763} },
+    ["VampireGunChroma"] = { mesh = "rbxassetid://126591885289479", tex = "rbxassetid://104946799389637", sx = 0.05, sy = 0.05, sz = 0.05, kind = "Gun", name = "Vampire's Gun", rarity = "Godly", itemid = 90274872705656, mk = "SpecialMesh", grip = {0,-0.355123,0.703253,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0,-0.2,0.0899086,1,0,0,0,0.642763,0.766065,0,-0.766065,0.642763} },
+    ["VampiresEdge"] = { mesh = "rbxassetid://5841895234", tex = "rbxassetid://5842343736", sx = 0.067029, sy = 0.067029, sz = 0.067029, kind = "Knife", name = "Vampire's Edge", rarity = "Godly", itemid = 5873256998, mk = "MeshPart", grip = {0.0177402,-1.31739,0.0700035,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Virtual"] = { mesh = "rbxassetid://130101214", tex = "rbxassetid://386250868", sx = 0.6, sy = 0.6, sz = 0.7, kind = "Knife", name = "Virtual", rarity = "Godly", itemid = 386276987, mk = "SpecialMesh", grip = {0,-1.35075,0.05,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Watergun"] = { mesh = "rbxassetid://18280999342", tex = "rbxassetid://18281003313", sx = 0.0399999, sy = 0.0399999, sz = 0.0399999, kind = "Gun", name = "Watergun", rarity = "Godly", itemid = 18351388416, mk = "MeshPart", grip = {0,-0.144856,0.660992,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0,-0.2,0.0899086,1,0,0,0,0.642763,0.766065,0,-0.766065,0.642763} },
+    ["WatergunChroma"] = { mesh = "rbxassetid://18280999342", tex = "rbxassetid://18281003313", sx = 0.0394732, sy = 0.0394732, sz = 0.0394732, kind = "Gun", name = "Watergun", rarity = "Godly", itemid = 18351401528, mk = "SpecialMesh", grip = {0,-0.145,0.661,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0,-0.2,0.0899086,1,0,0,0,0.642763,0.766065,0,-0.766065,0.642763} },
+    ["Waves_K"] = { mesh = "rbxassetid://13916938702", tex = "rbxassetid://13916939964", sx = 0.0792409, sy = 0.0792409, sz = 0.0792409, kind = "Knife", name = "Waves", rarity = "Godly", itemid = 13945892398, mk = "MeshPart", grip = {0,-1.18239,-0.0377426,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["WintersEdge"] = { mesh = "rbxassetid://93108071", tex = "rbxassetid://93112631", sx = 0.45, sy = 0.45, sz = 0.45, kind = "Knife", name = "Winter's Edge", rarity = "Godly", itemid = 1268708987, mk = "SpecialMesh", grip = {0.130483,-1.22531,-0.0485067,-0.0591605,0,0.998249,0,1,0,-0.998249,0,-0.0591605}, att = "CustomAttachment", acf = {-0.0510927,0.0859613,-0.000505446,-0.0348276,-0.00183551,-0.999392,0.0347391,0.999392,-0.00304612,0.998789,-0.0348241,-0.0347426} },
+    ["WraithGun"] = { mesh = "rbxassetid://79527507796407", tex = "rbxassetid://80102752403085", sx = 0.0443862, sy = 0.0443862, sz = 0.0443862, kind = "Gun", name = "Soul", rarity = "Godly", itemid = 75233248021696, mk = "MeshPart", grip = {0,-0.255122,0.603252,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0,-0.2,0.0899086,1,0,0,0,0.642763,0.766065,0,-0.766065,0.642763} },
+    ["WraithKnife"] = { mesh = "rbxassetid://112444333460928", tex = "rbxassetid://131787177447081", sx = 0.104685, sy = 0.104685, sz = 0.104685, kind = "Knife", name = "Spirit", rarity = "Godly", itemid = 107190526940939, mk = "MeshPart", grip = {0,-1.09678,0.0128136,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["XenoGun"] = { mesh = "rbxassetid://96867436912658", tex = "rbxassetid://103568875118220", sx = 0.0533505, sy = 0.0533505, sz = 0.0533505, kind = "Gun", name = "Xenoshot", rarity = "Godly", itemid = 79722325448464, mk = "MeshPart", grip = {2.38419e-06,-0.0123981,0.76688,1,0,0,0,1,0,0,0,1}, att = "CustomAttachment", acf = {0,-0.2,0.0899086,1,0,0,0,0.642763,0.766065,0,-0.766065,0.642763} },
+    ["XenoKnife"] = { mesh = "rbxassetid://136619680236977", tex = "rbxassetid://113651973865393", sx = 0.0783815, sy = 0.0783815, sz = 0.0783815, kind = "Knife", name = "Xenoknife", rarity = "Godly", itemid = 100576599313371, mk = "MeshPart", grip = {0,-1.1,0,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["Xmas"] = { mesh = "rbxassetid://187852667", tex = "rbxassetid://187852629", sx = 0.6, sy = 0.6, sz = 0.6, kind = "Knife", name = "Xmas", rarity = "Godly", itemid = 473572568, mk = "SpecialMesh", grip = {0,0,1.37163,1,0,0,0,0,1,0,-1,0}, att = "CustomAttachment", acf = {0,0,0,0.99799,-0.0632672,-0.00356949,0.00362949,0.000833333,0.999993,-0.0632638,-0.997996,0.00106129} },
+    ["YellowSeer"] = { mesh = "rbxassetid://156092238", tex = "rbxassetid://3184063623", sx = 0.7, sy = 0.91, sz = 1, kind = "Knife", name = "Yellow Seer", rarity = "Godly", itemid = 3184124768, mk = "SpecialMesh", grip = {0.061,-1,0.2,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+    ["ZombieBat"] = { mesh = "rbxassetid://11182796403", tex = "rbxassetid://11192090515", sx = 0.0740612, sy = 0.0740612, sz = 0.0740612, kind = "Knife", name = "Bat", rarity = "Godly", itemid = 11229814357, mk = "MeshPart", grip = {0,-1.35,-0.0499954,1,0,0,0,1,0,0,0,1}, att = "Attachment", acf = {0,0,0,1,0,0,0,1,0,0,0,1} },
+}
+do local alias = {}
+    for k, v in pairs(MESH_DB) do
+        if type(v.name) == 'string' and v.name ~= '' and MESH_DB[v.name] == nil then alias[v.name] = v end
+    end
+    for k, v in pairs(alias) do MESH_DB[k] = v end
+end
+
+local CATALOG_DB = {
+    ["AmericaSword"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=446047742", ItemID = 473570051, ItemName = "Old Glory", ItemType = "Knife", Rarity = "Godly" },
+    ["Amerilaser"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=446050753", ItemID = 446050753, ItemName = "Amerilaser", ItemType = "Gun", Rarity = "Godly" },
+    ["AuroraGun"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=108635848059846", ItemID = 108635848059846, ItemName = "Borealis", ItemType = "Gun", Rarity = "Godly" },
+    ["AuroraKnife"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=101343256002049", ItemID = 101343256002049, ItemName = "Australis", ItemType = "Knife", Rarity = "Godly" },
+    ["BattleAxe"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=1133237368", ItemID = 1133237368, ItemName = "BattleAxe", ItemType = "Knife", Rarity = "Godly" },
+    ["BattleAxe2"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=2513535503", ItemID = 2513535503, ItemName = "BattleAxe II", ItemType = "Knife", Rarity = "Godly" },
+    ["Bauble"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=84481559639371", ItemID = 84481559639371, ItemName = "Bauble", ItemType = "Gun", Rarity = "Godly" },
+    ["BaubleChroma"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=137938731902685", ItemID = 84481559639371, ItemName = "Bauble", ItemType = "Gun", Rarity = "Godly" },
+    ["BaubleKnife"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=111092946728824", ItemID = 111092946728824, ItemName = "Ornament", ItemType = "Knife", Rarity = "Godly" },
+    ["BaubleKnifeChroma"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=74528014775455", ItemID = 111092946728824, ItemName = "Ornament", ItemType = "Knife", Rarity = "Godly" },
+    ["Bioblade"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=4751540097", ItemID = 4751539262, ItemName = "Bioblade", ItemType = "Knife", Rarity = "Godly" },
+    ["Blaster"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=386277381", ItemID = 386277381, ItemName = "Blaster", ItemType = "Gun", Rarity = "Godly" },
+    ["Blizzard"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=88928894807422", ItemID = 88928894807422, ItemName = "Blizzard", ItemType = "Gun", Rarity = "Godly" },
+    ["BlizzardChroma"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=139495852635932", ItemID = 88928894807422, ItemName = "Blizzard", ItemType = "Gun", Rarity = "Godly" },
+    ["Bloom"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=132419834610569", ItemID = 128553215441980, ItemName = "Bloom", ItemType = "Knife", Rarity = "Godly" },
+    ["Blossom_G"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=12339377105", ItemID = 12339377105, ItemName = "Blossom", ItemType = "Gun", Rarity = "Godly" },
+    ["BlueCandy"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=1489495701", ItemID = 1489495701, ItemName = "Blue Candy", ItemType = "Knife", Rarity = "Unique" },
+    ["BlueHarvester"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=8194219645", ItemID = 8194219645, ItemName = "Blue Harvester", ItemType = "Gun", Rarity = "Unique" },
+    ["BlueSeer"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=3184139996", ItemID = 3184125087, ItemName = "Blue Seer", ItemType = "Knife", Rarity = "Godly" },
+    ["BlueSugar"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=3215355152", ItemID = 3215262120, ItemName = "Blue Sugar", ItemType = "Gun", Rarity = "Unique" },
+    ["BlueVampiresEdge"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=12253491988", ItemID = 6084854835, ItemName = "Blue Vamp's Edge", ItemType = "Knife", Rarity = "Unique" },
+    ["Boneblade"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=2513505477", ItemID = 2513505477, ItemName = "Boneblade", ItemType = "Knife", Rarity = "Godly" },
+    ["BonebladeChroma"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=2513597845", ItemID = 2513598419, ItemName = "Boneblade", ItemType = "Knife", Rarity = "Godly" },
+    ["BronzeCandy"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=1520189487", ItemID = 1520189487, ItemName = "Bronze Candy", ItemType = "Knife", Rarity = "Unique" },
+    ["BronzeHallow"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=2511342846", ItemID = 2511342846, ItemName = "Bronze Hallow", ItemType = "Knife", Rarity = "Unique" },
+    ["BronzeHarvester"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=8194221072", ItemID = 8194221072, ItemName = "Bronze Harvester", ItemType = "Gun", Rarity = "Unique" },
+    ["BronzeIceblaster"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=6404167442", ItemID = 6404167442, ItemName = "Bronze Iceblaster", ItemType = "Gun", Rarity = "Unique" },
+    ["BronzeIcebreaker"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=6404127119", ItemID = 6404127119, ItemName = "Bronze Icebreaker", ItemType = "Knife", Rarity = "Unique" },
+    ["BronzeSugar"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=3215355397", ItemID = 3215261913, ItemName = "Bronze Sugar", ItemType = "Gun", Rarity = "Unique" },
+    ["BronzeVampiresEdge"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=12253493272", ItemID = 6084842077, ItemName = "Bronze Vamp's Edge", ItemType = "Knife", Rarity = "Unique" },
+    ["Candleflame"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=7805833970", ItemID = 7805833970, ItemName = "Candleflame", ItemType = "Knife", Rarity = "Godly" },
+    ["CandleflameChroma"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=7806149582", ItemID = 7806121918, ItemName = "Candleflame", ItemType = "Knife", Rarity = "Godly" },
+    ["Candy"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=332021011", ItemID = 332021011, ItemName = "Candy", ItemType = "Knife", Rarity = "Godly" },
+    ["Celestial"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=136673966529736", ItemID = 136673966529736, ItemName = "Celestial", ItemType = "Knife", Rarity = "Ancient" },
+    ["Celestial_Bronze"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=119399643874968", ItemID = 119399643874968, ItemName = "Bronze Celestial", ItemType = "Knife", Rarity = "Unique" },
+    ["Celestial_Gold"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=104229967982042", ItemID = 104229967982042, ItemName = "Gold Celestial", ItemType = "Knife", Rarity = "Unique" },
+    ["Celestial_Red"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=119157529694972", ItemID = 119157529694972, ItemName = "Red Celestial", ItemType = "Knife", Rarity = "Unique" },
+    ["Celestial_Silver"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=90241292303974", ItemID = 90241292303974, ItemName = "Silver Celestial", ItemType = "Knife", Rarity = "Unique" },
+    ["Chill"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=332022166", ItemID = 332022166, ItemName = "Chill", ItemType = "Knife", Rarity = "Godly" },
+    ["ChromaDarkbringer"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=4751507011", ItemID = 4751501078, ItemName = "Darkbringer", ItemType = "Gun", Rarity = "Godly" },
+    ["ChromaLightbringer"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=4751507078", ItemID = 4751500761, ItemName = "Lightbringer", ItemType = "Gun", Rarity = "Godly" },
+    ["Clockwork"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=360609441", ItemID = 473570519, ItemName = "Clockwork", ItemType = "Knife", Rarity = "Godly" },
+    ["Constellation"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=114197436469014", ItemID = 114197436469014, ItemName = "Constellation", ItemType = "Gun", Rarity = "Godly" },
+    ["Constellation_Bronze"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=112811587103866", ItemID = 112811587103866, ItemName = "Bronze Constellation", ItemType = "Gun", Rarity = "Unique" },
+    ["Constellation_Gold"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=132975248521820", ItemID = 132975248521820, ItemName = "Gold Constellation", ItemType = "Gun", Rarity = "Unique" },
+    ["Constellation_Red"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=85766514163212", ItemID = 85766514163212, ItemName = "Red Constellation", ItemType = "Gun", Rarity = "Unique" },
+    ["Constellation_Silver"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=100747436297625", ItemID = 100747436297625, ItemName = "Silver Constellation", ItemType = "Gun", Rarity = "Unique" },
+    ["ConstellationChroma"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=98517109155878", ItemID = 114197436469014, ItemName = "Constellation", ItemType = "Gun", Rarity = "Godly" },
+    ["Cookieblade"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=6121574620", ItemID = 6125733703, ItemName = "Cookieblade", ItemType = "Knife", Rarity = "Godly" },
+    ["Darkbringer"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=4751387674", ItemID = 4749071819, ItemName = "Darkbringer", ItemType = "Gun", Rarity = "Godly" },
+    ["Darkshot"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=15080280688", ItemID = 15080280688, ItemName = "Darkshot", ItemType = "Gun", Rarity = "Godly" },
+    ["Darksword"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=15080267070", ItemID = 15080267070, ItemName = "Darksword", ItemType = "Knife", Rarity = "Godly" },
+    ["Dartbringer"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=8626617523", ItemID = 8626617523, ItemName = "Dartbringer", ItemType = "Gun", Rarity = "Unique" },
+    ["Dartbringer"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=8626617523", ItemID = 8626617523, ItemName = "Dartbringer", ItemType = "Gun", Rarity = "Unique" },
+    ["Deathshard"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=3175017717", ItemID = 196750305, ItemName = "Deathshard", ItemType = "Knife", Rarity = "Godly" },
+    ["DeathshardChroma"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=3187397317", ItemID = 3187390667, ItemName = "Deathshard", ItemType = "Knife", Rarity = "Godly" },
+    ["Eggblade"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=6607512359", ItemID = 6607277825, ItemName = "Eggblade", ItemType = "Knife", Rarity = "Godly" },
+    ["ElderwoodGun"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=4468571736", ItemID = 4211142894, ItemName = "Elderwood Revolver", ItemType = "Gun", Rarity = "Godly" },
+    ["ElderwoodGunBlue"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=4468574885", ItemID = 4468574885, ItemName = "Blue Elderwood", ItemType = "Gun", Rarity = "Unique" },
+    ["ElderwoodGunBronze"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=4468585407", ItemID = 4468585407, ItemName = "Bronze Elderwood", ItemType = "Gun", Rarity = "Unique" },
+    ["ElderwoodGunGold"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=4468584345", ItemID = 4468584345, ItemName = "Gold Elderwood", ItemType = "Gun", Rarity = "Unique" },
+    ["ElderwoodGunSilver"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=4468583758", ItemID = 4468583758, ItemName = "Silver Elderwood", ItemType = "Gun", Rarity = "Unique" },
+    ["ElderwoodKnife"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=11254879631", ItemID = 11262771067, ItemName = "Elderwood Blade", ItemType = "Knife", Rarity = "Godly" },
+    ["ElderwoodKnifeBlue"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=11505913287", ItemID = 11505913287, ItemName = "Blue Elderwood", ItemType = "Knife", Rarity = "Unique" },
+    ["ElderwoodKnifeBronze"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=11505914752", ItemID = 11505914752, ItemName = "Bronze Elderwood", ItemType = "Knife", Rarity = "Unique" },
+    ["ElderwoodKnifeChroma"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=11255021976", ItemID = 11254975176, ItemName = "Elderwood Blade", ItemType = "Knife", Rarity = "Godly" },
+    ["ElderwoodKnifeGold"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=11505917850", ItemID = 11505917850, ItemName = "Gold Elderwood", ItemType = "Knife", Rarity = "Unique" },
+    ["ElderwoodKnifeSilver"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=11505916486", ItemID = 11505916486, ItemName = "Silver Elderwood", ItemType = "Knife", Rarity = "Unique" },
+    ["ElderwoodScythe"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=4468593654", ItemID = 4211148191, ItemName = "Elderwood Scythe", ItemType = "Knife", Rarity = "Ancient" },
+    ["Emptybringer"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=4751388150", ItemID = 4749071819, ItemName = "???", ItemType = "Gun", Rarity = "Godly" },
+    ["EmptybringerChroma"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=4751388150", ItemID = 4749071819, ItemName = "???", ItemType = "Gun", Rarity = "Godly" },
+    ["Eternal"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=538706317", ItemID = 619605312, ItemName = "Eternal", ItemType = "Knife", Rarity = "Godly" },
+    ["Eternal2"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=2545253030", ItemID = 2545253030, ItemName = "Eternal II", ItemType = "Knife", Rarity = "Godly" },
+    ["Eternal3"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=3281170430", ItemID = 3279011390, ItemName = "Eternal III", ItemType = "Knife", Rarity = "Godly" },
+    ["Eternal4"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=4999958740", ItemID = 4999958740, ItemName = "Eternal IV", ItemType = "Knife", Rarity = "Godly" },
+    ["EternalCane"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=4488391411", ItemID = 4488391411, ItemName = "Eternalcane", ItemType = "Knife", Rarity = "Godly" },
+    ["Fang"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=3187397768", ItemID = 198442811, ItemName = "Fang", ItemType = "Knife", Rarity = "Godly" },
+    ["FangChroma"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=3187397850", ItemID = 3187392501, ItemName = "Fang", ItemType = "Knife", Rarity = "Godly" },
+    ["Flames"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=585873746", ItemID = 585873746, ItemName = "Flames", ItemType = "Knife", Rarity = "Godly" },
+    ["Flora"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=139276091458016", ItemID = 138204709945147, ItemName = "Flora", ItemType = "Gun", Rarity = "Godly" },
+    ["FlowerwoodGun"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=16963894455", ItemID = 16963894455, ItemName = "Flowerwood Gun", ItemType = "Gun", Rarity = "Godly" },
+    ["FlowerwoodKnife"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=16963860501", ItemID = 16963860501, ItemName = "Flowerwood", ItemType = "Knife", Rarity = "Godly" },
+    ["Frostbite"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=4528373246", ItemID = 4528484880, ItemName = "Frostbite", ItemType = "Knife", Rarity = "Godly" },
+    ["Frostsaber"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=1268934541", ItemID = 1269580035, ItemName = "Frostsaber", ItemType = "Knife", Rarity = "Godly" },
+    ["Gemstone"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=3183657748", ItemID = 3183598040, ItemName = "Gemstone", ItemType = "Knife", Rarity = "Godly" },
+    ["GemstoneChroma"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=3183657875", ItemID = 3183597816, ItemName = "Gemstone", ItemType = "Knife", Rarity = "Godly" },
+    ["Ghostblade"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=4217586790", ItemID = 4221789003, ItemName = "Ghostblade", ItemType = "Knife", Rarity = "Godly" },
+    ["Gingerblade"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=2669336659", ItemID = 2669336659, ItemName = "Gingerblade", ItemType = "Knife", Rarity = "Godly" },
+    ["GingerbladeChroma"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=2672351679", ItemID = 2672349340, ItemName = "Gingerblade", ItemType = "Knife", Rarity = "Godly" },
+    ["GingerLuger"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=2674983099", ItemID = 2674983099, ItemName = "Ginger Luger", ItemType = "Gun", Rarity = "Godly" },
+    ["Gingermint_G"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=11872179646", ItemID = 11872179646, ItemName = "Gingermint", ItemType = "Gun", Rarity = "Godly" },
+    ["Gingermint_K"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=11855306927", ItemID = 11855306927, ItemName = "Cookiecane", ItemType = "Knife", Rarity = "Godly" },
+    ["Gingermint_KChroma"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=11979596437", ItemID = 11873640255, ItemName = "Cookiecane", ItemType = "Knife", Rarity = "Godly" },
+    ["Gingerscope"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=15666596216", ItemID = 15666469505, ItemName = "Gingerscope", ItemType = "Gun", Rarity = "Ancient" },
+    ["Gingerscope_Blue"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=16964462231", ItemID = 16964462231, ItemName = "Blue Gingerscope", ItemType = "Gun", Rarity = "Unique" },
+    ["Gingerscope_Bronze"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=16964465320", ItemID = 16964465320, ItemName = "Bronze Gingerscope", ItemType = "Gun", Rarity = "Unique" },
+    ["Gingerscope_Gold"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=16964471890", ItemID = 16964471890, ItemName = "Gold Gingerscope", ItemType = "Gun", Rarity = "Unique" },
+    ["Gingerscope_Silver"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=16964468980", ItemID = 16964468980, ItemName = "Silver Gingerscope", ItemType = "Gun", Rarity = "Unique" },
+    ["Gingerscythe_Ancient"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=15683188776", ItemID = 15683188776, ItemName = "Gingerscythe", ItemType = "Knife", Rarity = "Ancient" },
+    ["Gingerscythe_Blue"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=16964448042", ItemID = 16964448042, ItemName = "Blue Gingerscythe", ItemType = "Knife", Rarity = "Unique" },
+    ["Gingerscythe_Bronze"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=16964449392", ItemID = 16964449392, ItemName = "Bronze Gingerscythe", ItemType = "Knife", Rarity = "Unique" },
+    ["Gingerscythe_Godly"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=15683175970", ItemID = 15683175970, ItemName = "Gingerscythe", ItemType = "Knife", Rarity = "Godly" },
+    ["Gingerscythe_Gold"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=16964452491", ItemID = 16964452491, ItemName = "Gold Gingerscythe", ItemType = "Knife", Rarity = "Unique" },
+    ["Gingerscythe_Silver"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=16964450895", ItemID = 16964450895, ItemName = "Silver Gingerscythe", ItemType = "Knife", Rarity = "Unique" },
+    ["GoldCandy"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=1520188792", ItemID = 1520188792, ItemName = "Gold Candy", ItemType = "Knife", Rarity = "Unique" },
+    ["GoldHallow"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=2511340308", ItemID = 2511340308, ItemName = "Gold Hallow", ItemType = "Knife", Rarity = "Unique" },
+    ["GoldHarvester"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=8194222523", ItemID = 8194222523, ItemName = "Gold Harvester", ItemType = "Gun", Rarity = "Unique" },
+    ["GoldIceblaster"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=6404165933", ItemID = 6404165933, ItemName = "Gold Iceblaster", ItemType = "Gun", Rarity = "Unique" },
+    ["GoldIcebreaker"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=6404115112", ItemID = 6404115112, ItemName = "Gold Icebreaker", ItemType = "Knife", Rarity = "Unique" },
+    ["GoldSugar"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=3215355797", ItemID = 3215260149, ItemName = "Gold Sugar", ItemType = "Gun", Rarity = "Unique" },
+    ["GoldVampiresEdge"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=12253496571", ItemID = 6084838617, ItemName = "Gold Vamp's Edge", ItemType = "Knife", Rarity = "Unique" },
+    ["GreenLuger"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=332044679", ItemID = 332044679, ItemName = "Green Luger", ItemType = "Gun", Rarity = "Godly" },
+    ["Hallow"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=531878205", ItemID = 531878205, ItemName = "Hallow's Edge", ItemType = "Knife", Rarity = "Godly" },
+    ["Hallowgun"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=5877089721", ItemID = 5878721461, ItemName = "Hallowgun", ItemType = "Gun", Rarity = "Godly" },
+    ["HallowsBlade"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=1132775323", ItemID = 1132775323, ItemName = "Hallow's Blade", ItemType = "Knife", Rarity = "Godly" },
+    ["Hallowscythe"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=5877016863", ItemID = 5877016863, ItemName = "Hallowscythe", ItemType = "Knife", Rarity = "Ancient" },
+    ["Handsaw"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=332042435", ItemID = 473572138, ItemName = "Handsaw", ItemType = "Knife", Rarity = "Godly" },
+    ["Harvester"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=7800847534", ItemID = 7800847534, ItemName = "Harvester", ItemType = "Gun", Rarity = "Ancient" },
+    ["Heartblade"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=6413214382", ItemID = 6413145922, ItemName = "Heartblade", ItemType = "Knife", Rarity = "Godly" },
+    ["HeartWand"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=118334707962654", ItemID = 118334707962654, ItemName = "Heart Wand", ItemType = "Knife", Rarity = "Godly" },
+    ["HeartWandChroma"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=99154743764163", ItemID = 78479059410850, ItemName = "Heart Wand", ItemType = "Knife", Rarity = "Godly" },
+    ["Heat"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=3187444758", ItemID = 201238541, ItemName = "Heat", ItemType = "Knife", Rarity = "Godly" },
+    ["HeatChroma"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=3187444849", ItemID = 3187395238, ItemName = "Heat", ItemType = "Knife", Rarity = "Godly" },
+    ["Icebeam"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=8305000161", ItemID = 8311005531, ItemName = "Icebeam", ItemType = "Gun", Rarity = "Godly" },
+    ["Iceblaster"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=6121579464", ItemID = 6125814417, ItemName = "Iceblaster", ItemType = "Gun", Rarity = "Godly" },
+    ["Icebreaker"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=6121572723", ItemID = 6125729383, ItemName = "Icebreaker", ItemType = "Knife", Rarity = "Ancient" },
+    ["IceDragon"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=585846454", ItemID = 585872642, ItemName = "Ice Dragon", ItemType = "Knife", Rarity = "Godly" },
+    ["Iceflake"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=8304818186", ItemID = 8304818186, ItemName = "Iceflake", ItemType = "Knife", Rarity = "Godly" },
+    ["IceHammer_Ancient"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=11855274019", ItemID = 11855274019, ItemName = "Icecrusher", ItemType = "Knife", Rarity = "Ancient" },
+    ["IceHammer_Godly"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=11855282546", ItemID = 11855282546, ItemName = "Icecrusher", ItemType = "Knife", Rarity = "Godly" },
+    ["IceHammerBronze"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=12227148356", ItemID = 12227148356, ItemName = "Bronze Icecrusher", ItemType = "Knife", Rarity = "Unique" },
+    ["IceHammerGold"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=12227137860", ItemID = 12227137860, ItemName = "Gold Icecrusher", ItemType = "Knife", Rarity = "Unique" },
+    ["IceHammerRed"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=12227186408", ItemID = 12227186408, ItemName = "Red Icecrusher", ItemType = "Knife", Rarity = "Unique" },
+    ["IceHammerSilver"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=12227142478", ItemID = 12227142478, ItemName = "Silver Icecrusher", ItemType = "Knife", Rarity = "Unique" },
+    ["Icepiercer"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=11874071041", ItemID = 11874071041, ItemName = "Icepiercer", ItemType = "Gun", Rarity = "Ancient" },
+    ["IcepiercerBronze"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=12226920195", ItemID = 12226920195, ItemName = "Bronze Icepiercer", ItemType = "Gun", Rarity = "Unique" },
+    ["IcepiercerGold"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=12226688172", ItemID = 12226688172, ItemName = "Gold Icepiercer", ItemType = "Gun", Rarity = "Unique" },
+    ["IcepiercerRed"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=12227133450", ItemID = 12227133450, ItemName = "Red Icepiercer", ItemType = "Gun", Rarity = "Unique" },
+    ["IcepiercerSilver"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=12226843957", ItemID = 12226843957, ItemName = "Silver Icepiercer", ItemType = "Gun", Rarity = "Unique" },
+    ["IceShard"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=1268710824", ItemID = 1268710824, ItemName = "Ice Shard", ItemType = "Knife", Rarity = "Godly" },
+    ["Icewing"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=2669997196", ItemID = 3183085102, ItemName = "Icewing", ItemType = "Knife", Rarity = "Ancient" },
+    ["Jinglegun"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=6121678262", ItemID = 6125742758, ItemName = "Jinglegun", ItemType = "Gun", Rarity = "Godly" },
+    ["Laser"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=3187422496", ItemID = 238546983, ItemName = "Laser", ItemType = "Gun", Rarity = "Godly" },
+    ["LaserChroma"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=3187422628", ItemID = 3187395952, ItemName = "Laser", ItemType = "Gun", Rarity = "Godly" },
+    ["Lightbringer"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=4751387063", ItemID = 4749070432, ItemName = "Lightbringer", ItemType = "Gun", Rarity = "Godly" },
+    ["Logchopper"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=4528268775", ItemID = 4535644282, ItemName = "Logchopper", ItemType = "Knife", Rarity = "Ancient" },
+    ["LogchopperBlue"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=4753353471", ItemID = 4753353471, ItemName = "Blue Logchopper", ItemType = "Knife", Rarity = "Unique" },
+    ["LogchopperBronze"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=4753354123", ItemID = 4753354123, ItemName = "Bronze Logchopper", ItemType = "Knife", Rarity = "Unique" },
+    ["LogchopperGold"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=4753354638", ItemID = 4753354638, ItemName = "Gold Logchopper", ItemType = "Knife", Rarity = "Unique" },
+    ["LogchopperSilver"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=4753352581", ItemID = 4753352581, ItemName = "Silver Logchopper", ItemType = "Knife", Rarity = "Unique" },
+    ["Luger"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=3187399148", ItemID = 198042673, ItemName = "Luger", ItemType = "Gun", Rarity = "Godly" },
+    ["Lugercane"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=4535482609", ItemID = 4535482609, ItemName = "Lugercane", ItemType = "Gun", Rarity = "Godly" },
+    ["LugerChroma"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=3187399258", ItemID = 3187395551, ItemName = "Luger", ItemType = "Gun", Rarity = "Godly" },
+    ["Makeshift"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=11229837140", ItemID = 11229837140, ItemName = "Makeshift", ItemType = "Gun", Rarity = "Godly" },
+    ["Minty"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=4528291487", ItemID = 4535408229, ItemName = "Minty", ItemType = "Gun", Rarity = "Godly" },
+    ["MintyBlue"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=4753347062", ItemID = 4753347062, ItemName = "Blue Minty", ItemType = "Gun", Rarity = "Unique" },
+    ["MintyBronze"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=4753348263", ItemID = 4753348263, ItemName = "Bronze Minty", ItemType = "Gun", Rarity = "Unique" },
+    ["MintyGold"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=4753347636", ItemID = 4753347636, ItemName = "Gold Minty", ItemType = "Gun", Rarity = "Unique" },
+    ["MintySilver"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=4753346087", ItemID = 4753346087, ItemName = "Silver Minty", ItemType = "Gun", Rarity = "Unique" },
+    ["Nebula"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=6598123521", ItemID = 6598123521, ItemName = "Nebula", ItemType = "Knife", Rarity = "Godly" },
+    ["Nightblade"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=475478854", ItemID = 475478854, ItemName = "Nightblade", ItemType = "Knife", Rarity = "Godly" },
+    ["NikKnife"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=2533350813", ItemID = 2533351841, ItemName = "Nik's Scythe", ItemType = "Knife", Rarity = "Ancient" },
+    ["Ocean_G"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=13933165014", ItemID = 13945898892, ItemName = "Ocean", ItemType = "Gun", Rarity = "Godly" },
+    ["OrangeSeer"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=3184139504", ItemID = 3184124504, ItemName = "Orange Seer", ItemType = "Knife", Rarity = "Godly" },
+    ["Pearl_G"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=18322646152", ItemID = 18322646152, ItemName = "Pearlshine", ItemType = "Gun", Rarity = "Godly" },
+    ["Pearl_K"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=18322621319", ItemID = 18322621319, ItemName = "Pearl", ItemType = "Knife", Rarity = "Godly" },
+    ["Peppermint"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=6076067750", ItemID = 6085035357, ItemName = "Peppermint", ItemType = "Knife", Rarity = "Godly" },
+    ["Phantom2022"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=11229732037", ItemID = 11229732037, ItemName = "Phantom", ItemType = "Knife", Rarity = "Godly" },
+    ["Pixel"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=365347166", ItemID = 473573054, ItemName = "Pixel", ItemType = "Knife", Rarity = "Godly" },
+    ["Plasmabeam"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=10014717343", ItemID = 10014717343, ItemName = "Plasmabeam", ItemType = "Gun", Rarity = "Godly" },
+    ["Plasmablade"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=10014680882", ItemID = 10014680882, ItemName = "Plasmablade", ItemType = "Knife", Rarity = "Godly" },
+    ["Prismatic"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=5360359935", ItemID = 5360359935, ItemName = "Prismatic", ItemType = "Knife", Rarity = "Godly" },
+    ["Pumpking"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=1133082421", ItemID = 1138143590, ItemName = "Pumpking", ItemType = "Knife", Rarity = "Godly" },
+    ["PurpleSeer"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=3184140119", ItemID = 3184125244, ItemName = "Purple Seer", ItemType = "Knife", Rarity = "Godly" },
+    ["Rainbow_G"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=12966354606", ItemID = 12966354606, ItemName = "Rainbow Gun", ItemType = "Gun", Rarity = "Godly" },
+    ["Rainbow_K"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=12966184630", ItemID = 12966184630, ItemName = "Rainbow", ItemType = "Knife", Rarity = "Godly" },
+    ["Raygun"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=139431943195380", ItemID = 139431943195380, ItemName = "Raygun", ItemType = "Gun", Rarity = "Godly" },
+    ["RaygunBronze"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=138881346504998", ItemID = 139431943195380, ItemName = "Bronze Raygun", ItemType = "Gun", Rarity = "Unique" },
+    ["RaygunChroma"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=83259634072260", ItemID = 139431943195380, ItemName = "Raygun", ItemType = "Gun", Rarity = "Godly" },
+    ["RaygunGold"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=76250851065456", ItemID = 139431943195380, ItemName = "Gold Raygun", ItemType = "Gun", Rarity = "Unique" },
+    ["RaygunRed"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=132354489228618", ItemID = 132354489228618, ItemName = "Red Raygun", ItemType = "Gun", Rarity = "Unique" },
+    ["RaygunSilver"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=71511736314707", ItemID = 139431943195380, ItemName = "Silver Raygun", ItemType = "Gun", Rarity = "Unique" },
+    ["Reaver_Ancient"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=7791640819", ItemID = 7791640819, ItemName = "Reaver", ItemType = "Knife", Rarity = "Ancient" },
+    ["Reaver_Godly"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=7791511648", ItemID = 7791511648, ItemName = "Reaver", ItemType = "Knife", Rarity = "Godly" },
+    ["RedHallow"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=2511343130", ItemID = 2511343130, ItemName = "Red Hallow", ItemType = "Knife", Rarity = "Unique" },
+    ["RedIceblaster"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=6404168049", ItemID = 6404168049, ItemName = "Red Iceblaster", ItemType = "Gun", Rarity = "Unique" },
+    ["RedIcebreaker"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=6404129111", ItemID = 6404129111, ItemName = "Red Icebreaker", ItemType = "Knife", Rarity = "Unique" },
+    ["RedLuger"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=332044583", ItemID = 332044583, ItemName = "Red Luger", ItemType = "Gun", Rarity = "Godly" },
+    ["RedSeer"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=3184139367", ItemID = 3184122829, ItemName = "Red Seer", ItemType = "Knife", Rarity = "Godly" },
+    ["Sakura_K"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=12339366064", ItemID = 12339366064, ItemName = "Sakura", ItemType = "Knife", Rarity = "Godly" },
+    ["Saw"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=3187397991", ItemID = 235381341, ItemName = "Saw", ItemType = "Knife", Rarity = "Godly" },
+    ["SawChroma"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=3187398132", ItemID = 3187392992, ItemName = "Saw", ItemType = "Knife", Rarity = "Godly" },
+    ["Scythe"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=375690925", ItemID = 2511791893, ItemName = "Batwing", ItemType = "Knife", Rarity = "Ancient" },
+    ["SeerChroma"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=3184140321", ItemID = 3184125538, ItemName = "Seer", ItemType = "Knife", Rarity = "Godly" },
+    ["Shark"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=3187421705", ItemID = 203858533, ItemName = "Shark", ItemType = "Gun", Rarity = "Godly" },
+    ["SharkChroma"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=3187421856", ItemID = 3187395738, ItemName = "Shark", ItemType = "Gun", Rarity = "Godly" },
+    ["SharkSeeker"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=6967771328", ItemID = 6967771328, ItemName = "SharkSeeker", ItemType = "Gun", Rarity = "Unique" },
+    ["SilverCandy"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=1520190188", ItemID = 1520190188, ItemName = "Silver Candy", ItemType = "Knife", Rarity = "Unique" },
+    ["SilverHallow"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=2511341094", ItemID = 2511341094, ItemName = "Silver Hallow", ItemType = "Knife", Rarity = "Unique" },
+    ["SilverHarvester"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=8194217388", ItemID = 8194217388, ItemName = "Silver Harvester", ItemType = "Gun", Rarity = "Unique" },
+    ["SilverIceblaster"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=6404166698", ItemID = 6404166698, ItemName = "Silver Iceblaster", ItemType = "Gun", Rarity = "Unique" },
+    ["SilverIcebreaker"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=6404126280", ItemID = 6404126280, ItemName = "Silver Icebreaker", ItemType = "Knife", Rarity = "Unique" },
+    ["SilverSugar"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=3215355602", ItemID = 3215261680, ItemName = "Silver Sugar", ItemType = "Gun", Rarity = "Unique" },
+    ["SilverVampiresEdge"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=12253494893", ItemID = 6084840560, ItemName = "Silver Vamp's Edge", ItemType = "Knife", Rarity = "Unique" },
+    ["Slasher"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=3187398274", ItemID = 315506122, ItemName = "Slasher", ItemType = "Knife", Rarity = "Godly" },
+    ["SlasherChroma"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=3187398385", ItemID = 3187393285, ItemName = "Slasher", ItemType = "Knife", Rarity = "Godly" },
+    ["SlouseClown"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=315501118", ItemID = 315501118, ItemName = "Clown", ItemType = "Knife", Rarity = "Unique" },
+    ["SlouseClownGun"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=4659627976", ItemID = 4659627976, ItemName = "Clown", ItemType = "Gun", Rarity = "Unique" },
+    ["Snowcannon"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=129186939023729", ItemID = 129186939023729, ItemName = "Snowcannon", ItemType = "Gun", Rarity = "Godly" },
+    ["SnowcannonChroma"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=110767110638211", ItemID = 129186939023729, ItemName = "Snowcannon", ItemType = "Gun", Rarity = "Godly" },
+    ["SnowDagger"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=95328449981238", ItemID = 95328449981238, ItemName = "Snow Dagger", ItemType = "Knife", Rarity = "Godly" },
+    ["SnowDaggerChroma"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=128749805685925", ItemID = 95328449981238, ItemName = "Snow Dagger", ItemType = "Knife", Rarity = "Godly" },
+    ["Snowflake"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=1268932977", ItemID = 1268932977, ItemName = "Snowflake", ItemType = "Knife", Rarity = "Godly" },
+    ["Snowstorm"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=70973050894155", ItemID = 70973050894155, ItemName = "Snowstorm", ItemType = "Knife", Rarity = "Godly" },
+    ["SnowstormChroma"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=94202294092932", ItemID = 70973050894155, ItemName = "Snowstorm", ItemType = "Knife", Rarity = "Godly" },
+    ["Sorry"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=197879343", ItemID = 197879343, ItemName = "Corrupt", ItemType = "Knife", Rarity = "Unique" },
+    ["Spectre2022"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=11229779932", ItemID = 11229779932, ItemName = "Spectre", ItemType = "Gun", Rarity = "Godly" },
+    ["Spider"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=315120760", ItemID = 473571549, ItemName = "Spider", ItemType = "Knife", Rarity = "Godly" },
+    ["Sugar"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=3215356000", ItemID = 332848695, ItemName = "Sugar", ItemType = "Gun", Rarity = "Godly" },
+    ["SunsetGun"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=129480661108374", ItemID = 129480661108374, ItemName = "Sunrise", ItemType = "Gun", Rarity = "Godly" },
+    ["SunsetGunChroma"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=124766755976937", ItemID = 129480661108374, ItemName = "Sunrise", ItemType = "Gun", Rarity = "Godly" },
+    ["SunsetKnife"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=103526268515240", ItemID = 103526268515240, ItemName = "Sunset", ItemType = "Knife", Rarity = "Godly" },
+    ["SunsetKnifeChroma"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=118232478609755", ItemID = 103526268515240, ItemName = "Sunset", ItemType = "Knife", Rarity = "Godly" },
+    ["Sweet"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=126937716954396", ItemID = 126937716954396, ItemName = "Sweet", ItemType = "Knife", Rarity = "Godly" },
+    ["SweetChroma"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=90923771881248", ItemID = 126937716954396, ItemName = "Sweet", ItemType = "Knife", Rarity = "Godly" },
+    ["SwirlyAxe"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=8304801000", ItemID = 8304801000, ItemName = "Swirly Axe", ItemType = "Knife", Rarity = "Ancient" },
+    ["SwirlyAxeBlue"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=9552048857", ItemID = 9552048857, ItemName = "Blue Swirly", ItemType = "Knife", Rarity = "Unique" },
+    ["SwirlyAxeBronze"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=9552050165", ItemID = 9552050165, ItemName = "Bronze Swirly", ItemType = "Knife", Rarity = "Unique" },
+    ["SwirlyAxeGold"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=9552054920", ItemID = 9552054920, ItemName = "Gold Swirly", ItemType = "Knife", Rarity = "Unique" },
+    ["SwirlyAxeSilver"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=9552051805", ItemID = 9552051805, ItemName = "Silver Swirly", ItemType = "Knife", Rarity = "Unique" },
+    ["SwirlyBlade"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=8304805693", ItemID = 8304805693, ItemName = "Swirly Blade", ItemType = "Knife", Rarity = "Godly" },
+    ["SwirlyGun"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=8305002569", ItemID = 8305264097, ItemName = "Swirly Gun", ItemType = "Gun", Rarity = "Godly" },
+    ["SwirlyGunBlue"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=9552060741", ItemID = 9552060741, ItemName = "Blue Swirly", ItemType = "Gun", Rarity = "Unique" },
+    ["SwirlyGunBronze"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=9552063524", ItemID = 9552063524, ItemName = "Bronze Swirly", ItemType = "Gun", Rarity = "Unique" },
+    ["SwirlyGunChroma"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=8311453396", ItemID = 8311393414, ItemName = "Swirly Gun", ItemType = "Gun", Rarity = "Godly" },
+    ["SwirlyGunGold"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=9552065167", ItemID = 9552065167, ItemName = "Gold Swirly", ItemType = "Gun", Rarity = "Unique" },
+    ["SwirlyGunSilver"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=9552064240", ItemID = 9552064240, ItemName = "Silver Swirly", ItemType = "Gun", Rarity = "Unique" },
+    ["Synthwave_Ancient"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=133828016595037", ItemID = 133828016595037, ItemName = "Synthwave", ItemType = "Knife", Rarity = "Ancient" },
+    ["Synthwave_Blue"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=122762984016505", ItemID = 122762984016505, ItemName = "Blue Synthwave", ItemType = "Knife", Rarity = "Unique" },
+    ["Synthwave_Bronze"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=72230744607038", ItemID = 72230744607038, ItemName = "Bronze Synthwave", ItemType = "Knife", Rarity = "Unique" },
+    ["Synthwave_Godly"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=116075729415230", ItemID = 15683175970, ItemName = "Synthwave", ItemType = "Knife", Rarity = "Godly" },
+    ["Synthwave_Gold"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=138834911796124", ItemID = 138834911796124, ItemName = "Gold Synthwave", ItemType = "Knife", Rarity = "Unique" },
+    ["Synthwave_Silver"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=103455022994358", ItemID = 103455022994358, ItemName = "Silver Synthwave", ItemType = "Knife", Rarity = "Unique" },
+    ["TheSeer"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=3184139765", ItemID = 198441783, ItemName = "Seer", ItemType = "Knife", Rarity = "Godly" },
+    ["Tides"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=3187398809", ItemID = 473569625, ItemName = "Tides", ItemType = "Knife", Rarity = "Godly" },
+    ["TidesChroma"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=3187398906", ItemID = 3187394934, ItemName = "Tides", ItemType = "Knife", Rarity = "Godly" },
+    ["TravelerAxe"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=15070870271", ItemID = 15070870271, ItemName = "Traveler's Axe", ItemType = "Knife", Rarity = "Ancient" },
+    ["TravelerAxeBronze"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=15695407020", ItemID = 15695407020, ItemName = "Bronze Traveler's", ItemType = "Knife", Rarity = "Unique" },
+    ["TravelerAxeGold"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=15695408631", ItemID = 15695408631, ItemName = "Gold Traveler's", ItemType = "Knife", Rarity = "Unique" },
+    ["TravelerAxeRed"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=15695405379", ItemID = 15695405379, ItemName = "Red Traveler's", ItemType = "Knife", Rarity = "Unique" },
+    ["TravelerAxeSilver"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=15695407742", ItemID = 15695407742, ItemName = "Silver Traveler's", ItemType = "Knife", Rarity = "Unique" },
+    ["TravelerGun"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=15091442039", ItemID = 15091442039, ItemName = "Traveler's Gun", ItemType = "Gun", Rarity = "Godly" },
+    ["TravelerGunChroma"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=15097920149", ItemID = 15097897227, ItemName = "Traveler's Gun", ItemType = "Gun", Rarity = "Godly" },
+    ["Treat"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=131626924640663", ItemID = 131626924640663, ItemName = "Treat", ItemType = "Gun", Rarity = "Godly" },
+    ["TreatChroma"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=98449489175264", ItemID = 131626924640663, ItemName = "Treat", ItemType = "Gun", Rarity = "Godly" },
+    ["TreeGun2023"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=15694357721", ItemID = 15682703596, ItemName = "Evergun", ItemType = "Gun", Rarity = "Godly" },
+    ["TreeGun2023Chroma"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=15694208971", ItemID = 15682703596, ItemName = "Evergun", ItemType = "Gun", Rarity = "Godly" },
+    ["TreeKnife2023"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=15694357137", ItemID = 15667157715, ItemName = "Evergreen", ItemType = "Knife", Rarity = "Godly" },
+    ["TreeKnife2023Chroma"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=15694192241", ItemID = 15694110573, ItemName = "Evergreen", ItemType = "Knife", Rarity = "Godly" },
+    ["Turkey2023"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=15413162319", ItemID = 15413149176, ItemName = "Turkey", ItemType = "Knife", Rarity = "Godly" },
+    ["UFOKnife"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=77607127867154", ItemID = 77607127867154, ItemName = "Alienbeam", ItemType = "Knife", Rarity = "Godly" },
+    ["UFOKnifeChroma"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=104256106059730", ItemID = 77607127867154, ItemName = "Alienbeam", ItemType = "Knife", Rarity = "Godly" },
+    ["VampireAxe"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=130837676383567", ItemID = 130837676383567, ItemName = "Vampire's Axe", ItemType = "Knife", Rarity = "Ancient" },
+    ["VampireAxe_Bronze"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=124355442556907", ItemID = 130837676383567, ItemName = "Bronze Vampire's Axe", ItemType = "Knife", Rarity = "Unique" },
+    ["VampireAxe_Gold"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=78223003853564", ItemID = 130837676383567, ItemName = "Gold Vampire's Axe", ItemType = "Knife", Rarity = "Unique" },
+    ["VampireAxe_Purple"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=131000108157235", ItemID = 130837676383567, ItemName = "Purple Vampire's Axe", ItemType = "Knife", Rarity = "Unique" },
+    ["VampireAxe_Silver"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=112808340410054", ItemID = 130837676383567, ItemName = "Silver Vampire's Axe", ItemType = "Knife", Rarity = "Unique" },
+    ["VampireGun"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=90274872705656", ItemID = 90274872705656, ItemName = "Vampire's Gun", ItemType = "Gun", Rarity = "Godly" },
+    ["VampireGunChroma"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=85107391551890", ItemID = 90274872705656, ItemName = "Vampire's Gun", ItemType = "Gun", Rarity = "Godly" },
+    ["VampiresEdge"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=5873256998", ItemID = 5873256998, ItemName = "Vampire's Edge", ItemType = "Knife", Rarity = "Godly" },
+    ["Virtual"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=386276987", ItemID = 386276987, ItemName = "Virtual", ItemType = "Knife", Rarity = "Godly" },
+    ["Watergun"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=18351388416", ItemID = 18351388416, ItemName = "Watergun", ItemType = "Gun", Rarity = "Godly" },
+    ["WatergunChroma"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=18351465514", ItemID = 18351401528, ItemName = "Watergun", ItemType = "Gun", Rarity = "Godly" },
+    ["Waves_K"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=13933066522", ItemID = 13945892398, ItemName = "Waves", ItemType = "Knife", Rarity = "Godly" },
+    ["WintersEdge"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=1268708987", ItemID = 1268708987, ItemName = "Winter's Edge", ItemType = "Knife", Rarity = "Godly" },
+    ["WraithGun"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=75233248021696", ItemID = 75233248021696, ItemName = "Soul", ItemType = "Gun", Rarity = "Godly" },
+    ["WraithKnife"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=107190526940939", ItemID = 107190526940939, ItemName = "Spirit", ItemType = "Knife", Rarity = "Godly" },
+    ["XenoGun"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=96859273002742", ItemID = 79722325448464, ItemName = "Xenoshot", ItemType = "Gun", Rarity = "Godly" },
+    ["XenoKnife"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=115021756767182", ItemID = 100576599313371, ItemName = "Xenoknife", ItemType = "Knife", Rarity = "Godly" },
+    ["Xmas"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=332077449", ItemID = 473572568, ItemName = "Xmas", ItemType = "Knife", Rarity = "Godly" },
+    ["YellowSeer"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=3184139648", ItemID = 3184124768, ItemName = "Yellow Seer", ItemType = "Knife", Rarity = "Godly" },
+    ["ZombieBat"] = { Image = "rbxthumb://type=Asset&w=150&h=150&id=11229814357", ItemID = 11229814357, ItemName = "Bat", ItemType = "Knife", Rarity = "Godly" },
+}
+
+local function makeMeshPart(name)
+    local d = MESH_DB[name]
+    if not d then return nil end
+    if state.templates[name] then return state.templates[name] end
+    local part = Instance.new("Part")
+    part.Name = name
+    part.Size = Vector3.new(1, 1, 1)
+    part.CanCollide = false
+    local mesh = Instance.new("SpecialMesh")
+    mesh.MeshType = Enum.MeshType.FileMesh
+    mesh.MeshId = d.mesh or d[1]
+    mesh.TextureId = d.tex or d[2] or ""
+    mesh.Scale = Vector3.new(d.sx or d[3] or 1, d.sy or d[4] or 1, d.sz or d[5] or 1)
+    mesh.Parent = part
+    state.templates[name] = part
+    return part
+end
+
+local visualTargets
+
+local function applyMeshDirect(kind, meshId, texId, scale)
+    if type(meshId) ~= "string" or meshId == "" then return false end
+    local ok = false
+    for _, target in ipairs(visualTargets(kind)) do
+        local part = getAnchor(target)
+        if part then
+            -- Live check: the game can silently revert MeshId/TextureID after we
+            -- painted it (equip sync), while our attribute would claim "done".
+            local currentMesh
+            pcall(function()
+                if part:IsA("MeshPart") then
+                    currentMesh = part.MeshId
+                else
+                    local m = part:FindFirstChildOfClass("SpecialMesh")
+                    currentMesh = m and m.MeshId
+                end
+            end)
+            if currentMesh == meshId then
+                ok = true
+            else
+            pcall(function()
+                if part:IsA("MeshPart") then
+                    if part:GetAttribute("NoirOrigMesh") == nil then
+                        part:SetAttribute("NoirOrigMesh", part.MeshId)
+                        part:SetAttribute("NoirOrigTex", part.TextureID)
+                    end
+                    part.MeshId = meshId
+                    if type(texId) == "string" and texId ~= "" then part.TextureID = texId end
+                    return
+                end
+                local mesh = part:FindFirstChildOfClass("SpecialMesh")
+                if not mesh then
+                    mesh = Instance.new("SpecialMesh")
+                    mesh.MeshType = Enum.MeshType.FileMesh
+                    mesh.Name = "Mesh"
+                    mesh.Parent = part
+                end
+                if mesh:GetAttribute("NoirOrigMesh") == nil then
+                    mesh:SetAttribute("NoirOrigMesh", mesh.MeshId)
+                    mesh:SetAttribute("NoirOrigTex", mesh.TextureId)
+                end
+                mesh.MeshId = meshId
+                if type(texId) == "string" and texId ~= "" then mesh.TextureId = texId end
+                if typeof(scale) == "Vector3" then mesh.Scale = scale end
+            end)
+            part:SetAttribute("NoirMesh", meshId)
+            ok = true
+            end
+        end
+    end
+    return ok
+end
+
+-- Reverts mesh/texture overrides written by applyMeshDirect (used by Enable off).
+local function restoreMeshOverride(container)
+    if not container then return end
+    local list = container:GetDescendants()
+    list[#list + 1] = container
+    for _, d in ipairs(list) do
+        local om = d:GetAttribute("NoirOrigMesh")
+        if om ~= nil then
+            pcall(function()
+                d.MeshId = om
+                local ot = d:GetAttribute("NoirOrigTex")
+                if ot ~= nil then
+                    if d:IsA("MeshPart") then d.TextureID = ot else d.TextureId = ot end
+                end
+            end)
+            d:SetAttribute("NoirOrigMesh", nil)
+            d:SetAttribute("NoirOrigTex", nil)
+        end
+        if d:GetAttribute("NoirMesh") ~= nil then d:SetAttribute("NoirMesh", nil) end
+    end
+end
+
+local function extractMesh(inst)
+    local meshId, texId, scale
+    local function take(obj)
+        if not obj then return false end
+        if obj:IsA("SpecialMesh") and obj.MeshId ~= "" then
+            meshId, texId, scale = obj.MeshId, obj.TextureId, obj.Scale
+            return true
+        end
+        if obj:IsA("MeshPart") and obj.MeshId ~= "" then
+            meshId, texId = obj.MeshId, obj.TextureID
+            return true
+        end
+        return false
+    end
+    if take(inst) then return meshId, texId, scale end
+    local sm = inst:FindFirstChildOfClass("SpecialMesh")
+    if take(sm) then return meshId, texId, scale end
+    local handle = inst:FindFirstChild("Handle")
+    if handle then
+        if take(handle) then return meshId, texId, scale end
+        if take(handle:FindFirstChildOfClass("SpecialMesh")) then return meshId, texId, scale end
+    end
+    pcall(function()
+        for _, d in ipairs(inst:GetDescendants()) do
+            if take(d) then return end
+        end
+    end)
+    return meshId, texId, scale
+end
+
+local function resolveSkinName(name)
+    if type(name) ~= "string" or name == "" then return nil end
+    if JUNK_NAME[string.lower(name)] then return nil end
+    for _, kind in ipairs({ "Knife", "Gun" }) do
+        for _, item in ipairs(state.catalog[kind]) do
+            if item.name == name or compactName(item.name) == compactName(name) then
+                return item.name
+            end
+        end
+    end
+    if #name >= 2 and #name <= 42 then return name end
+end
+
+local function recordMesh(name, inst)
+    local resolved = resolveSkinName(name)
+    if not resolved then return end
+    if inst then stashTemplate(resolved, inst) end
+    local meshId, texId, scale = extractMesh(inst)
+    if type(meshId) == "string" and meshId ~= "" then
+        state.meshLib[resolved] = {
+            mesh = meshId,
+            tex = texId or "",
+            sx = (scale and scale.X) or 1,
+            sy = (scale and scale.Y) or 1,
+            sz = (scale and scale.Z) or 1,
+        }
+    end
+end
+
+local function collectAllMeshes()
+    pcall(capturePlayers)
+    local function consider(inst)
+        if not inst or inst.Name == "" then return end
+        recordMesh(inst.Name, inst)
+        local attr = inst:GetAttribute("ItemName") or inst:GetAttribute("SkinName")
+        if type(attr) == "string" then recordMesh(attr, inst) end
+    end
+    for _, root in ipairs({ ReplicatedStorage, game:GetService("Lighting"), Workspace, game:GetService("StarterPack"), game:GetService("ReplicatedFirst") }) do
+        pcall(function()
+            for _, inst in ipairs(root:GetDescendants()) do consider(inst) end
+        end)
+    end
+    pcall(function()
+        if type(getnilinstances) ~= "function" then return end
+        for _, inst in ipairs(getnilinstances()) do consider(inst) end
+    end)
+    for _, plr in ipairs(Players:GetPlayers()) do
+        local char = plr.Character
+        if char then
+            for _, slot in ipairs({ "Knife", "Gun" }) do
+                local name = plr == LocalPlayer and equippedName(slot) or nil
+                local tool = char:FindFirstChild(slot)
+                if tool then recordMesh(name or tool:GetAttribute("ItemName") or tool.Name, tool) end
+                local display = getDisplayObj(char, slot)
+                if display then recordMesh(name or display:GetAttribute("ItemName") or display.Name, display) end
+            end
+        end
+    end
+    local n = 0
+    for _ in pairs(state.meshLib) do n += 1 end
+    save()
+    return n
+end
+
+local function loadModel(name, kind)
+    local built = makeMeshPart(name)
+    if built then return built end
+    do
+        local c = CATALOG_DB[name]
+        local id = type(c) == "table" and tonumber(c.ItemID) or tonumber(c)
+        if id then
+            local obj = tryGetObjects(id)
+            if obj then
+                state.templates[name] = obj
+                return obj
+            end
+        end
+    end
+    capturePlayers()
+    local t = getTemplate(name)
+    if t then return t end
+    pcall(function()
+        if type(getrenv) ~= "function" then return end
+        local db = getrenv()._G and getrenv()._G.Database
+        local item = db and raw(db, "Item")
+        item = type(item) == "table" and (item[name] or (raw(item, kind) and raw(item, kind)[name]))
+        if type(item) ~= "table" then return end
+        for _, key in ipairs({ "AssetId", "ModelId", "MeshId", "AssetID", "Model", "Id", "ItemId" }) do
+            local obj = tryGetObjects(raw(item, key))
+            if obj then
+                state.templates[name] = obj
+                return
+            end
+        end
+    end)
+    t = getTemplate(name)
+    if t then return t end
+    task.wait(0.05)
+    capturePlayers()
+    t = getTemplate(name)
+    if t then return t end
+    local stolen = stealViewport()
+    if stolen then
+        local ok, cl = pcall(function() return stolen:Clone() end)
+        if ok and cl then
+            state.templates[name] = cl
+            return cl
+        end
+    end
+end
+
+visualTargets = function(kind)
+    local list, seen = {}, {}
+    local function add(inst)
+        if inst and not seen[inst] then
+            seen[inst] = true
+            list[#list + 1] = inst
+        end
+    end
+    local character = LocalPlayer.Character
+    local backpack = LocalPlayer:FindFirstChildOfClass("Backpack")
+    local slot = kind == "Gun" and "Gun" or "Knife"
+    if character then
+        add(getDisplayObj(character, slot))
+        add(character:FindFirstChild(slot))
+        add(character:FindFirstChild(slot .. "Display"))
+    end
+    if backpack then add(backpack:FindFirstChild(slot)) end
+    return list
+end
+
+local function catalogItem(kind, skinName)
+    for _, item in ipairs(state.catalog[kind] or {}) do
+        if item.name == skinName then return item end
+    end
+end
+
+local function writePlayerData(kind, skinName)
+    if type(skinName) ~= "string" or skinName == "" then return end
+    local pd = playerData()
+    if type(pd) ~= "table" then return end
+    pcall(function()
+        if kind == "Gun" then
+            pd.Gun, pd.gun, pd.EquippedGun = skinName, skinName, skinName
+        else
+            pd.Knife, pd.knife, pd.EquippedKnife = skinName, skinName, skinName
+        end
+        local weapons = raw(pd, "Weapons") or raw(pd, "weapons")
+        if type(weapons) ~= "table" then return end
+        if type(raw(weapons, "Owned")) == "table" then weapons.Owned[skinName] = weapons.Owned[skinName] or 1 end
+        local equipped = raw(weapons, "Equipped") or raw(weapons, "equipped")
+        if type(equipped) == "table" then
+            if kind == "Gun" then equipped.Gun = skinName; equipped.gun = skinName else equipped.Knife = skinName; equipped.knife = skinName end
+        end
+        if type(raw(weapons, "Current")) == "table" then
+            if kind == "Gun" then weapons.Current.Gun = skinName else weapons.Current.Knife = skinName end
+        end
+    end)
+end
+
+local function skinIcon(skinName)
+    if type(skinName) ~= "string" or skinName == "" then return "" end
+    local c = CATALOG_DB[skinName]
+    if type(c) ~= "table" then
+        local db = MESH_DB[skinName]
+        local want = db and db.name or skinName
+        for _, v in pairs(CATALOG_DB) do
+            if type(v) == "table" and (v.ItemName == skinName or v.ItemName == want) then
+                c = v
+                break
+            end
+        end
+    end
+    if type(c) == "table" and type(c.Image) == "string" and c.Image ~= "" then return c.Image end
+    local db = MESH_DB[skinName]
+    local id = 0
+    if type(c) == "table" then id = tonumber(c.ItemID) or 0 end
+    if id == 0 and type(db) == "table" then id = tonumber(db.itemid) or 0 end
+    if id and id > 0 then return "rbxthumb://type=Asset&w=150&h=150&id=" .. tostring(id) end
+    return ""
+end
+
+local function eachSlotTool(kind, fn)
+    local slot = kind == "Gun" and "Gun" or "Knife"
+    local character = LocalPlayer.Character
+    local backpack = LocalPlayer:FindFirstChildOfClass("Backpack")
+    if character then
+        local t = character:FindFirstChild(slot)
+        if t then fn(t) end
+    end
+    if backpack then
+        local t = backpack:FindFirstChild(slot)
+        if t then fn(t) end
+    end
+end
+
+local function applyGrip(kind, db)
+    if type(db) ~= "table" or type(db.grip) ~= "table" or #db.grip < 12 then return end
+    local g = db.grip
+    pcall(function()
+        eachSlotTool(kind, function(tool)
+            if tool:IsA("Tool") then
+                tool.Grip = CFrame.new(g[1], g[2], g[3], g[4], g[5], g[6], g[7], g[8], g[9], g[10], g[11], g[12])
+            end
+        end)
+    end)
+end
+
+local hudIconCache = { Equip = nil, Throw = nil }
+local inventoryGuiIconCache = setmetatable({}, { __mode = "k" })
+local toolTextureCache = setmetatable({}, { __mode = "k" })
+local lastHud = { Gun = "", Knife = "" }
+local DEFAULT_MARK = {
+    Gun = { "126534866", "198042673", "95356090" },
+    Knife = { "12222216", "121944778" },
+}
+
+local function isNoirGui(inst)
+    local p = inst
+    for _ = 1, 14 do
+        if not p then return false end
+        local n = p.Name
+        if n == "SkinsContent" or n == "NOIR" or n == "NoirHub" then return true end
+        p = p.Parent
+    end
+    return false
+end
+
+local function setIconTree(obj, img)
+    if not obj then return end
+    if obj:IsA("ImageButton") or obj:IsA("ImageLabel") then obj.Image = img end
+    for _, c in ipairs(obj:GetDescendants()) do
+        if c:IsA("ImageButton") or c:IsA("ImageLabel") then c.Image = img end
+    end
+end
+
+local function cacheHudIcons()
+    if hudIconCache.Equip and hudIconCache.Equip.Parent then return end
+    local pg = LocalPlayer:FindFirstChild("PlayerGui")
+    if not pg then return end
+    pcall(function()
+        local roots = {}
+        for _, n in ipairs({ "MainGUI", "MainGui", "HUD", "GameGUI" }) do
+            local g = pg:FindFirstChild(n)
+            if g then roots[#roots + 1] = g end
+        end
+        if #roots == 0 then
+            for _, g in ipairs(pg:GetChildren()) do
+                if g:IsA("ScreenGui") and g.Name ~= "SkinsContent" then
+                    roots[#roots + 1] = g
+                    if #roots >= 2 then break end
+                end
+            end
+        end
+        for _, root in ipairs(roots) do
+            for _, d in ipairs(root:GetDescendants()) do
+                if d:IsA("TextLabel") or d:IsA("TextButton") then
+                    local t = string.lower(string.gsub(d.Text or "", "%s+", ""))
+                    if t == "equip" or t == "throw" then
+                        local imgObj = d
+                        while imgObj and not (imgObj:IsA("ImageButton") or imgObj:IsA("ImageLabel")) do
+                            imgObj = imgObj.Parent
+                        end
+                        if imgObj and not isNoirGui(imgObj) then
+                            if t == "equip" then hudIconCache.Equip = imgObj else hudIconCache.Throw = imgObj end
+                        end
+                    end
+                end
+            end
+        end
+    end)
+end
+
+local function cfFromList(g)
+    if type(g) ~= "table" or #g < 12 then return nil end
+    return CFrame.new(g[1], g[2], g[3], g[4], g[5], g[6], g[7], g[8], g[9], g[10], g[11], g[12])
+end
+
+local function applyHolster(kind, db)
+    if type(db) ~= "table" then return end
+    local cf = cfFromList(db.acf)
+    if not cf then return end
+    pcall(function()
+        local character = LocalPlayer.Character
+        if not character then return end
+        local slot = kind == "Gun" and "Gun" or "Knife"
+        local display = getDisplayObj(character, slot) or character:FindFirstChild(slot .. "Display")
+        if not display then return end
+        local att = (type(db.att) == "string" and db.att ~= "" and display:FindFirstChild(db.att, true))
+            or display:FindFirstChild("CustomAttachment", true)
+            or display:FindFirstChild("Attachment", true)
+            or display:FindFirstChildWhichIsA("Attachment", true)
+        if att and att:IsA("Attachment") then
+            att.CFrame = cf
+        end
+    end)
+end
+
+local function applyInventoryGuiIcon(skinName, img)
+    local roots = {}
+    local pg = LocalPlayer:FindFirstChild("PlayerGui")
+    if pg then roots[#roots + 1] = pg end
+    pcall(function()
+        local core = game:GetService("CoreGui")
+        if core then roots[#roots + 1] = core end
+    end)
+
+    local wanted = compactName(skinName)
+    for _, root in ipairs(roots) do
+        for _, label in ipairs(root:GetDescendants()) do
+            if (label:IsA("TextLabel") or label:IsA("TextButton")) and compactName(label.Text) == wanted then
+                local node = label
+                for _ = 1, 4 do
+                    if not node then break end
+                    local images = {}
+                    if node:IsA("ImageLabel") or node:IsA("ImageButton") then
+                        images[#images + 1] = node
+                    end
+                    for _, child in ipairs(node:GetDescendants()) do
+                        if child:IsA("ImageLabel") or child:IsA("ImageButton") then
+                            images[#images + 1] = child
+                        end
+                    end
+                    for _, child in ipairs(images) do
+                        if not inventoryGuiIconCache[child] then inventoryGuiIconCache[child] = child.Image end
+                        child.Image = img
+                    end
+                    node = node.Parent
+                end
+            end
+        end
+    end
+end
+
+local function restoreInventoryGuiIcons()
+    for obj, original in pairs(inventoryGuiIconCache) do
+        if obj and obj.Parent then pcall(function() obj.Image = original end) end
+        inventoryGuiIconCache[obj] = nil
+    end
+    for tool, original in pairs(toolTextureCache) do
+        if tool and tool.Parent then pcall(function() tool.TextureId = original end) end
+        toolTextureCache[tool] = nil
+    end
+end
+
+local function applyIcons(kind, skinName)
+    local img = skinIcon(skinName)
+    if img == "" then return end
+    pcall(function()
+        eachSlotTool(kind, function(tool)
+            if tool:IsA("Tool") then
+                if toolTextureCache[tool] == nil then toolTextureCache[tool] = tool.TextureId end
+                tool.TextureId = img -- local Tool icon, including the Backpack hotbar
+                applyInventoryGuiIcon(tool.Name, img)
+            end
+        end)
+    end)
+    cacheHudIcons()
+    pcall(function()
+        if kind == "Gun" then setIconTree(hudIconCache.Equip, img) end
+        if kind == "Knife" then setIconTree(hudIconCache.Throw, img) end
+        local shownName = equippedName(kind) or skinName
+        applyInventoryGuiIcon(shownName, img)
+        applyInventoryGuiIcon(skinName, img)
+    end)
+    lastHud[kind] = img
+end
+
+-- Effective shot FX for a skin db: sound falls back to the skin's own shoot
+-- sample, beam color falls back to the rarity color so EVERY skin gets a
+-- visible tracer color and (when known) its own shot sound.
+local function fxOf(db, kind)
+    local snd = nil
+    if kind == "Gun" then
+        if type(db.snd) == "string" and db.snd ~= "" and not string.find(db.snd, "90731824782499", 1, true) then
+            snd = db.snd
+        elseif type(db.shoot) == "string" and db.shoot ~= "" then
+            snd = db.shoot
+        end
+    elseif type(db.snd) == "string" and db.snd ~= "" and not string.find(db.snd, "90731824782499", 1, true) then
+        snd = db.snd
+    end
+    local br, bg, bb = db.br, db.bg, db.bb
+    if type(br) ~= "number" then
+        local rc = RARITY_COLOR[db.rarity] or RARITY_COLOR.Godly
+        br, bg, bb = rc.R, rc.G, rc.B
+    end
+    return snd, br, bg, bb
+end
+
+local function saveColorOrig(inst)
+    if inst:GetAttribute("NoirOrigCol") == nil then
+        pcall(function()
+            local seq = inst.Color.Keypoints
+            if seq and seq[1] then
+                local c = seq[1].Color
+                inst:SetAttribute("NoirOrigCol", tostring(c.R) .. "," .. tostring(c.G) .. "," .. tostring(c.B))
+            end
+        end)
+    end
+end
+
+local function paintFXInst(inst, db, kind)
+    if not inst or type(db) ~= "table" then return end
+    local snd, br, bg, bb = fxOf(db, kind)
+    if inst:IsA("Sound") and kind == "Gun" then
+        local n = string.lower(inst.Name)
+        local useId = nil
+        if string.find(n, "reload") and type(db.reload) == "string" and db.reload ~= "" then
+            useId = db.reload
+        elseif snd and (string.find(n, "shoot") or string.find(n, "shot") or string.find(n, "fire") or string.find(n, "alt") or string.find(n, "pew") or n == "sound" or string.find(n, "gun")) then
+            useId = snd
+        end
+        if useId then
+            if inst:GetAttribute("NoirOrigSnd") == nil then
+                inst:SetAttribute("NoirOrigSnd", inst.SoundId)
+                inst:SetAttribute("NoirOrigSpd", inst.PlaybackSpeed)
+            end
+            inst.SoundId = useId
+            if type(db.spd) == "number" and useId == snd then inst.PlaybackSpeed = db.spd end
+        end
+    elseif inst:IsA("Beam") or inst:IsA("Trail") or inst:IsA("ParticleEmitter") then
+        saveColorOrig(inst)
+        local col = Color3.new(br, bg or 1, bb or 1)
+        pcall(function() inst.Color = ColorSequence.new(col) end)
+        if inst:IsA("Beam") then
+            if type(db.btex) == "string" and db.btex ~= "" then
+                if inst:GetAttribute("NoirOrigBTex") == nil then inst:SetAttribute("NoirOrigBTex", inst.Texture) end
+                inst.Texture = db.btex
+            end
+            if type(db.bw) == "number" then
+                if inst:GetAttribute("NoirOrigBW") == nil then inst:SetAttribute("NoirOrigBW", inst.Width0) end
+                inst.Width0 = db.bw inst.Width1 = db.bw
+            end
+        end
+    elseif inst:IsA("BasePart") then
+        local n = string.lower(inst.Name)
+        if string.find(n, "bullet") or string.find(n, "tracer") or string.find(n, "laser") or string.find(n, "shot") or string.find(n, "beam") or string.find(n, "pew") then
+            pcall(function() inst.Color = Color3.new(br, bg or 1, bb or 1) end)
+        end
+    end
+end
+
+-- Reverts every FX override paintFXInst left behind (used by Enable off).
+local function restoreFXOverrides(container)
+    if not container then return end
+    local list = container:GetDescendants()
+    list[#list + 1] = container
+    for _, d in ipairs(list) do
+        local osnd = d:GetAttribute("NoirOrigSnd")
+        if osnd ~= nil then
+            pcall(function() d.SoundId = osnd end)
+            local spd = d:GetAttribute("NoirOrigSpd")
+            if type(spd) == "number" then pcall(function() d.PlaybackSpeed = spd end) end
+            d:SetAttribute("NoirOrigSnd", nil)
+            d:SetAttribute("NoirOrigSpd", nil)
+        end
+        local oc = d:GetAttribute("NoirOrigCol")
+        if oc ~= nil then
+            local r, g, b = string.match(oc, "([%d.e%-]+),([%d.e%-]+),([%d.e%-]+)")
+            if r then pcall(function() d.Color = ColorSequence.new(Color3.new(tonumber(r), tonumber(g), tonumber(b))) end) end
+            d:SetAttribute("NoirOrigCol", nil)
+        end
+        local otex = d:GetAttribute("NoirOrigBTex")
+        if otex ~= nil then
+            pcall(function() d.Texture = otex end)
+            d:SetAttribute("NoirOrigBTex", nil)
+        end
+        local ow = d:GetAttribute("NoirOrigBW")
+        if type(ow) == "number" then
+            pcall(function() d.Width0 = ow d.Width1 = ow end)
+            d:SetAttribute("NoirOrigBW", nil)
+        end
+    end
+end
+
+local armShotListen
+local applyKind
+local function applyFX(kind, db)
+    if type(db) ~= "table" then return end
+    pcall(function()
+        eachSlotTool(kind, function(tool)
+            for _, d in ipairs(tool:GetDescendants()) do paintFXInst(d, db, kind) end
+            if kind == "Gun" and not tool:GetAttribute("NoirShotHook") then
+                tool:SetAttribute("NoirShotHook", true)
+                tool.Activated:Connect(function()
+                    if state.enabled then armShotListen() end
+                end)
+            end
+            -- The game re-asserts the real skin when a tool is equipped; re-apply
+            -- ours right after equip so the chosen skin always sticks.
+            if not tool:GetAttribute("NoirEquipHook") then
+                tool:SetAttribute("NoirEquipHook", true)
+                tool.Equipped:Connect(function()
+                    if state.enabled then
+                        task.delay(0.12, function()
+                            if state.enabled then applyKind(kind, false, true) end
+                        end)
+                    end
+                end)
+            end
+        end)
+        local character = LocalPlayer.Character
+        if character then
+            local slot = kind == "Gun" and "Gun" or "Knife"
+            local display = getDisplayObj(character, slot)
+            if display then
+                for _, d in ipairs(display:GetDescendants()) do paintFXInst(d, db, kind) end
+            end
+        end
+    end)
+end
+
+local noirAnimTrack
+local function applyHoldAnim()
+end
+
+applyKind = function(kind, allowLoad, light)
+    if not state.enabled then return false end
+    local skinName = kind == "Gun" and state.selectedGun or state.selectedKnife
+    if type(skinName) ~= "string" or skinName == "" then return false end
+    -- Client-side visual only: do not alter PlayerData or ownership.
+    local db = MESH_DB[skinName]
+    if db then
+        local scale = Vector3.new(db.sx or db[3] or 1, db.sy or db[4] or 1, db.sz or db[5] or 1)
+        local painted = applyMeshDirect(kind, db.mesh or db[1], db.tex or db[2], scale)
+        applyGrip(kind, db)
+        applyHolster(kind, db)
+        if not light then
+            applyIcons(kind, skinName)
+            applyFX(kind, db)
+        end
+        if painted or light then return true end
+    end
+    local lib = state.meshLib[skinName]
+    if lib and lib.mesh then
+        if applyMeshDirect(kind, lib.mesh, lib.tex, Vector3.new(lib.sx or 1, lib.sy or 1, lib.sz or 1)) then return true end
+    end
+    local template = getTemplate(skinName)
+    if not template and allowLoad then template = loadModel(skinName, kind) end
+    if not template then return false end
+    local ok = false
+    for _, target in ipairs(visualTargets(kind)) do
+        if target ~= template then
+            if target:GetAttribute("NoirSkin") ~= skinName then
+                restoreSkin(target)
+                if applySkinCore(target, template) then
+                    target:SetAttribute("NoirSkin", skinName)
+                    ok = true
+                end
+            else
+                ok = true
+            end
+        end
+    end
+    if light then return ok end
+    applyGrip(kind, MESH_DB[skinName])
+    applyHolster(kind, MESH_DB[skinName])
+    applyIcons(kind, skinName)
+    applyFX(kind, MESH_DB[skinName])
+    return ok
+end
+
+local function applyAll(light)
+    if state.applying or not state.enabled then return end
+    state.applying = true
+    pcall(function()
+        applyKind("Knife", false, light)
+        applyKind("Gun", false, light)
+    end)
+    state.applying = false
+end
+
+-- Full revert: removes cloned skin folders, restores original meshes/textures
+-- and every beam/sound override, so disabling Enable gives back stock weapons.
+local function restoreAll()
+    pcall(function()
+        restoreInventoryGuiIcons()
+        for _, kind in ipairs({ "Knife", "Gun" }) do
+            eachSlotTool(kind, function(tool)
+                restoreSkin(tool)
+                restoreMeshOverride(tool)
+                restoreFXOverrides(tool)
+            end)
+            local character = LocalPlayer.Character
+            if character then
+                local display = getDisplayObj(character, kind)
+                if display then
+                    restoreSkin(display)
+                    restoreMeshOverride(display)
+                    restoreFXOverrides(display)
+                end
+                restoreMeshOverride(character)
+                restoreFXOverrides(character)
+            end
+        end
+    end)
+end
+
+-- UI
+local page = New("Frame", { Parent = CTX.holder, Name = "ViskiSkinsContent", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1 })
+if CTX.scroll then CTX.scroll.Visible = false end
+
+local root = New("Frame", { Parent = page, Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ClipsDescendants = true })
+
+-- Inventory Changer has two inner tabs: Settings and Skins.
+local innerTabs = New("Frame", {
+    Parent = root, Position = UDim2.fromOffset(0, 0), Size = UDim2.new(1, 0, 0, 38),
+    BackgroundTransparency = 1
+})
+local innerTabLayout = New("UIListLayout", {
+    Parent = innerTabs, FillDirection = Enum.FillDirection.Horizontal,
+    Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder
+})
+local innerContent = New("Frame", {
+    Parent = root, Position = UDim2.fromOffset(0, 44), Size = UDim2.new(1, 0, 1, -44),
+    BackgroundTransparency = 1, ClipsDescendants = true
+})
+local settingsPage = New("Frame", {
+    Parent = innerContent, Size = UDim2.fromScale(1, 1),
+    BackgroundTransparency = 1, Visible = true
+})
+local skinsPage = New("Frame", {
+    Parent = innerContent, Size = UDim2.fromScale(1, 1),
+    BackgroundTransparency = 1, Visible = false, ClipsDescendants = true
+})
+local function makeInnerTab(label, order)
+    local b = New("TextButton", {
+        Parent = innerTabs, Size = UDim2.new(0.5, -4, 1, 0), LayoutOrder = order,
+        BackgroundColor3 = C.surface, Text = label, TextColor3 = C.text,
+        TextSize = 13, Font = Enum.Font.GothamBold, AutoButtonColor = false
+    })
+    corner(b, 9); stroke(b, C.border, .45)
+    return b
+end
+local settingsTabButton = makeInnerTab("Settings", 1)
+local skinsTabButton = makeInnerTab("Skins", 2)
+local activeInnerTab = "Settings"
+local function selectInnerTab(which)
+    activeInnerTab = which
+    settingsPage.Visible = which == "Settings"
+    skinsPage.Visible = which == "Skins"
+    settingsTabButton.BackgroundColor3 = which == "Settings" and C.accent or C.surface
+    skinsTabButton.BackgroundColor3 = which == "Skins" and C.accent or C.surface
+    settingsTabButton.TextColor3 = which == "Settings" and Color3.new(1, 1, 1) or C.text
+    skinsTabButton.TextColor3 = which == "Skins" and Color3.new(1, 1, 1) or C.text
+end
+settingsTabButton.Activated:Connect(function() selectInnerTab("Settings") end)
+skinsTabButton.Activated:Connect(function() selectInnerTab("Skins") end)
+selectInnerTab("Settings")
+
+local header = New("Frame", { Parent = settingsPage, Size = UDim2.new(1, 0, 0, 184), BackgroundTransparency = 1 })
+text(header, "SKINCHANGER", 18, UDim2.fromOffset(4, 2))
+text(header, "Local-only weapon appearance and inventory icons.", 11, UDim2.fromOffset(4, 26), true)
+
+local function makeToggle(parent, label, position, initial, callback)
+    local holder = New("TextButton", {
+        Parent = parent, Position = position, Size = UDim2.fromOffset(260, 46),
+        BackgroundColor3 = C.surface, Text = "", AutoButtonColor = false, Active = true
+    })
+    corner(holder, 10); stroke(holder, C.border, .45)
+    local labelNode = New("TextLabel", {
+        Parent = holder, Position = UDim2.fromOffset(14, 0),
+        Size = UDim2.new(1, -76, 1, 0),
+        BackgroundTransparency = 1, Text = label, TextColor3 = C.text,
+        TextSize = 13, Font = Enum.Font.GothamSemibold,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextYAlignment = Enum.TextYAlignment.Center,
+        TextWrapped = false, TextTruncate = Enum.TextTruncate.AtEnd
+    })
+    local pill = New("Frame", {
+        Parent = holder, AnchorPoint = Vector2.new(1, 0.5),
+        Position = UDim2.new(1, -12, 0.5, 0), Size = UDim2.fromOffset(42, 26),
+        BackgroundColor3 = initial and C.accent or C.off
+    })
+    corner(pill, 13); stroke(pill, C.border, .5)
+    local dot = New("Frame", {
+        Parent = pill, Position = initial and UDim2.fromOffset(23, 6) or UDim2.fromOffset(3, 6),
+        Size = UDim2.fromOffset(14, 14), BackgroundColor3 = Color3.new(1, 1, 1)
+    })
+    corner(dot, 7)
+    local on = initial == true
+    local last = 0
+    local function set(v)
+        on = v == true
+        pill.BackgroundColor3 = on and C.accent or C.off
+        dot.Position = on and UDim2.fromOffset(25, 6) or UDim2.fromOffset(3, 6)
+        callback(on)
+    end
+    local function tap()
+        local now = os.clock()
+        if now - last < .22 then return end
+        last = now
+        set(not on)
+    end
+    holder.Activated:Connect(tap)
+    local function resize(x, y, width, compact)
+        holder.Position = UDim2.fromOffset(x, y)
+        holder.Size = UDim2.fromOffset(width, 46)
+        labelNode.Size = UDim2.new(1, -76, 1, 0)
+        labelNode.TextSize = compact and 12 or 13
+        pill.Position = UDim2.new(1, -12, .5, 0)
+    end
+    return set, resize
+end
+
+local setEnable, resizeEnable = makeToggle(header, "Enable Skin Changer", UDim2.fromOffset(4, 64), state.enabled, function(v)
+    state.enabled = v
+    save()
+    if v then
+        applyAll()
+    else
+        restoreAll()
+    end
+end)
+local setKeep, resizeKeep = makeToggle(header, "Keep Skin Applied", UDim2.fromOffset(4, 118), state.keep, function(v)
+    state.keep = v
+    save()
+end)
+
+local toolbar, gridHost
+local compactSkinLayout = false
+local skinHeaderHeight = 40
+local skinToolbarY = 0
+local skinGridY = 40
+local toolbarHidden = false
+local function resizeHeaderControls()
+    local width = math.max(1, header.AbsoluteSize.X)
+    compactSkinLayout = width < 680
+    skinHeaderHeight, skinToolbarY, skinGridY = 40, 0, 40
+    header.Size = UDim2.new(1, 0, 0, 184)
+    local rowWidth = math.max(180, width - 8)
+    resizeEnable(4, 64, rowWidth, compactSkinLayout)
+    resizeKeep(4, 118, rowWidth, compactSkinLayout)
+    if toolbar then
+        toolbar.Position = toolbarHidden and UDim2.fromOffset(0, -40)
+            or UDim2.fromOffset(0, skinToolbarY)
+    end
+    if header then
+        header.Position = UDim2.fromOffset(0, 0)
+    end
+    if gridHost then
+        gridHost.Position = toolbarHidden and UDim2.fromOffset(0, 0)
+            or UDim2.fromOffset(0, skinGridY)
+        gridHost.Size = toolbarHidden and UDim2.new(1, 0, 1, 0)
+            or UDim2.new(1, 0, 1, -skinGridY)
+    end
+end
+header:GetPropertyChangedSignal("AbsoluteSize"):Connect(resizeHeaderControls)
+task.defer(resizeHeaderControls)
+
+toolbar = New("Frame", { Parent = skinsPage, Position = UDim2.fromOffset(0, 0), Size = UDim2.new(1, 0, 0, 40), BackgroundTransparency = 1, ZIndex = 5 })
+local kindBar = New("Frame", { Parent = toolbar, Size = UDim2.fromOffset(188, 34), BackgroundColor3 = C.surface, ZIndex = 6 })
+corner(kindBar, 10); stroke(kindBar, C.border, .45)
+local function kindButton(label, x)
+    local b = New("TextButton", { Parent = kindBar, Position = UDim2.fromOffset(x, 3), Size = UDim2.fromOffset(88, 28), BackgroundColor3 = C.surface, Text = label, TextColor3 = C.text, TextSize = 13, Font = Enum.Font.GothamBold, AutoButtonColor = false, ZIndex = 7 })
+    corner(b, 8)
+    return b
+end
+local knivesBtn = kindButton("Knives", 4)
+local gunsBtn = kindButton("Guns", 96)
+
+local search = New("TextBox", { Parent = toolbar, Position = UDim2.fromOffset(204, 0), Size = UDim2.new(1, -204, 0, 34), BackgroundColor3 = C.surface, Text = "", PlaceholderText = "Search skins by name...", TextColor3 = C.text, PlaceholderColor3 = C.dim, TextSize = 13, Font = Enum.Font.Gotham, ClearTextOnFocus = false })
+corner(search, 10); stroke(search, C.border, .45)
+local countLabel = New("TextLabel", { Parent = toolbar, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 36), Size = UDim2.fromOffset(112, 4), BackgroundTransparency = 1, Text = "", TextColor3 = C.dim, TextSize = 10, Font = Enum.Font.Gotham, TextXAlignment = Enum.TextXAlignment.Right, Visible = false })
+
+local function resizeSkinToolbar()
+    local width = math.max(1, toolbar.AbsoluteSize.X)
+    search.Size = UDim2.fromOffset(math.max(48, width - 204), 34)
+    countLabel.Visible = width > 320
+end
+toolbar:GetPropertyChangedSignal("AbsoluteSize"):Connect(resizeSkinToolbar)
+task.defer(resizeSkinToolbar)
+
+gridHost = New("ScrollingFrame", { Parent = skinsPage, Position = UDim2.fromOffset(0, 40), Size = UDim2.new(1, 0, 1, -40), BackgroundTransparency = 1, BorderSizePixel = 0, Active = true, ScrollingEnabled = true, ScrollingDirection = Enum.ScrollingDirection.Y, ScrollBarThickness = 5, ScrollBarImageColor3 = C.accent, CanvasSize = UDim2.fromOffset(0, 0), AutomaticCanvasSize = Enum.AutomaticSize.None })
+local grid = New("UIGridLayout", { Parent = gridHost, CellSize = UDim2.fromOffset(128, 148), CellPadding = UDim2.fromOffset(10, 10), SortOrder = Enum.SortOrder.LayoutOrder, FillDirectionMaxCells = 6 })
+local function updateSkinCanvas()
+    local content = grid.AbsoluteContentSize
+    gridHost.CanvasSize = UDim2.fromOffset(0, math.max(0, content.Y + 24))
+end
+grid:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(updateSkinCanvas)
+task.defer(updateSkinCanvas)
+local function resizeSkinGrid()
+    local width = math.max(1, gridHost.AbsoluteSize.X)
+    local columns = math.clamp(math.floor((width + 10) / 138), 2, 6)
+    local cellWidth = math.max(96, math.floor((width - 8 - (columns - 1) * 10) / columns))
+    grid.FillDirectionMaxCells = columns
+    grid.CellSize = UDim2.fromOffset(cellWidth, 148)
+end
+gridHost:GetPropertyChangedSignal("AbsoluteSize"):Connect(resizeSkinGrid)
+task.defer(resizeSkinGrid)
+task.defer(resizeHeaderControls)
+-- Smoothly collapse the header + filters while scrolling; restore at the top.
+local toolbarTween, headerTween, gridTween
+local function cancelTween(t)
+    if t then pcall(function() t:Cancel() end) end
+end
+
+local function setToolbarHidden(hidden)
+    if toolbarHidden == hidden then return end
+    toolbarHidden = hidden
+
+    cancelTween(toolbarTween)
+    cancelTween(gridTween)
+
+    local info = TweenInfo.new(0.38, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+    local toolbarTarget = hidden
+        and UDim2.fromOffset(0, -140)
+        or UDim2.fromOffset(0, 0)
+    local gridPosition = hidden and UDim2.fromOffset(0, 0)
+        or UDim2.fromOffset(0, skinGridY)
+    local gridSize = hidden and UDim2.new(1, 0, 1, 0)
+        or UDim2.new(1, 0, 1, -skinGridY)
+
+    toolbarTween = TweenService:Create(toolbar, info, { Position = toolbarTarget })
+    gridTween = TweenService:Create(gridHost, info, {
+        Position = gridPosition,
+        Size = gridSize
+    })
+    toolbarTween:Play()
+    headerTween:Play()
+    gridTween:Play()
+end
+
+local function refreshToolbarFromScroll()
+    local y = gridHost.CanvasPosition.Y
+    if y > 12 then
+        setToolbarHidden(true)
+    elseif y <= 2 then
+        setToolbarHidden(false)
+    end
+end
+
+gridHost:GetPropertyChangedSignal("CanvasPosition"):Connect(refreshToolbarFromScroll)
+
+-- Native scrolling works when a gesture starts on the skin grid. For gestures
+-- beginning on the search/filter/header area, forward touch movement to the grid.
+header.Active = true
+toolbar.Active = true
+gridHost.Active = true
+gridHost.ScrollingEnabled = true
+gridHost.ScrollingDirection = Enum.ScrollingDirection.Y
+gridHost.ElasticBehavior = Enum.ElasticBehavior.WhenScrollable
+
+local settingsTouch
+local settingsLastY
+local settingsStartY
+local settingsDragged = false
+
+local function pointInside(gui, point)
+    if not gui or not gui.Parent then return false end
+    local p, size = gui.AbsolutePosition, gui.AbsoluteSize
+    return point.X >= p.X and point.X <= p.X + size.X
+        and point.Y >= p.Y and point.Y <= p.Y + size.Y
+end
+
+UIS.InputBegan:Connect(function(input)
+    if input.UserInputType ~= Enum.UserInputType.Touch then return end
+    local pos = input.Position
+    if activeInnerTab == "Skins" and pointInside(toolbar, pos) then
+        settingsTouch = input
+        settingsStartY = pos.Y
+        settingsLastY = pos.Y
+        settingsDragged = false
+    end
+end)
+
+-- TouchMoved is used instead of relying only on InputChanged; on mobile this
+-- consistently reports finger movement even when the gesture starts on a button.
+UIS.TouchMoved:Connect(function(input)
+    if not settingsTouch or input.UserInputType ~= Enum.UserInputType.Touch then return end
+    local pos = input.Position
+    local y = pos.Y
+    local delta = settingsLastY - y
+
+    if math.abs(y - settingsStartY) > 6 then
+        settingsDragged = true
+    end
+
+    if settingsDragged and math.abs(delta) > 0 then
+        local canvasHeight = math.max(gridHost.CanvasSize.Y.Offset, gridHost.AbsoluteCanvasSize.Y)
+        local viewHeight = gridHost.AbsoluteWindowSize.Y
+        local maxY = math.max(0, canvasHeight - viewHeight)
+        gridHost.CanvasPosition = Vector2.new(
+            0,
+            math.clamp(gridHost.CanvasPosition.Y + delta, 0, maxY)
+        )
+    end
+    settingsLastY = y
+end)
+
+UIS.TouchEnded:Connect(function(input)
+    if settingsTouch and input.UserInputType == Enum.UserInputType.Touch then
+        settingsTouch = nil
+        settingsStartY = nil
+        settingsLastY = nil
+        settingsDragged = false
+    end
+end)
+
+-- Recompute canvas after grid dimensions or card count changes.
+local function refreshSkinCanvas()
+    task.defer(function()
+        if not gridHost or not grid then return end
+        gridHost.CanvasSize = UDim2.fromOffset(
+            0,
+            math.max(0, grid.AbsoluteContentSize.Y + 24)
+        )
+        refreshToolbarFromScroll()
+    end)
+end
+grid:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(refreshSkinCanvas)
+gridHost:GetPropertyChangedSignal("AbsoluteWindowSize"):Connect(refreshSkinCanvas)
+task.defer(refreshSkinCanvas)
+
+New("UIPadding", { Parent = gridHost, PaddingBottom = UDim.new(0, 12) })
+
+local function ownedInventorySet()
+    local owned = {}
+    local pd = playerData()
+    if type(pd) ~= "table" then return owned end
+    local weapons = raw(pd, "Weapons") or raw(pd, "weapons")
+    local buckets = {}
+    local ownedBucket = type(weapons) == "table" and (raw(weapons, "Owned") or raw(weapons, "owned")) or nil
+    local invBucket = raw(pd, "Inventory") or raw(pd, "inventory")
+    if type(ownedBucket) == "table" then buckets[#buckets + 1] = ownedBucket end
+    if type(invBucket) == "table" then buckets[#buckets + 1] = invBucket end
+    for _, bucket in ipairs(buckets) do
+        if type(bucket) == "table" then
+            for key, value in pairs(bucket) do
+                local name
+                if type(key) == "string" and (value == true or value == 1 or type(value) == "table") then
+                    name = key
+                elseif type(value) == "table" then
+                    name = raw(value, "ItemName") or raw(value, "Name") or raw(value, "name")
+                end
+                if type(name) == "string" and name ~= "" then
+                    owned[string.lower(name)] = true
+                    owned[compactName(name)] = true
+                end
+            end
+        end
+    end
+    -- Include currently equipped items even if the game omits them from Owned.
+    for _, kind in ipairs({ "Knife", "Gun" }) do
+        local equipped = equippedName(kind)
+        if type(equipped) == "string" then
+            owned[string.lower(equipped)] = true
+            owned[compactName(equipped)] = true
+        end
+    end
+    return owned
+end
+
+local function currentList()
+    local src = state.catalog[state.kind] or {}
+    local out = {}
+    local q = string.lower(state.query or "")
+    for _, item in ipairs(src) do
+        if q == "" or string.find(string.lower(item.name), q, 1, true) or string.find(string.lower(item.displayName or item.name), q, 1, true) then
+            out[#out + 1] = item
+        end
+    end
+    return out, #src
+end
+
+local function selectedName()
+    return state.kind == "Gun" and state.selectedGun or state.selectedKnife
+end
+
+local function paintKind()
+    knivesBtn.BackgroundColor3 = state.kind == "Knife" and C.accent or C.surface
+    gunsBtn.BackgroundColor3 = state.kind == "Gun" and C.accent or C.surface
+end
+
+local function rebuildGrid()
+    for _, card in ipairs(state.cards) do pcall(function() card:Destroy() end) end
+    table.clear(state.cards)
+    local list, total = currentList()
+    countLabel.Text = string.format("%02d of %d %s", #list, total, state.kind == "Gun" and "guns" or "knives")
+    local chosen = selectedName()
+    for index, item in ipairs(list) do
+        local card = New("TextButton", { Parent = gridHost, BackgroundColor3 = C.panel, Text = "", AutoButtonColor = false, LayoutOrder = index })
+        corner(card, 14); local border = stroke(card, item.name == chosen and C.accent or C.border, item.name == chosen and .15 or .55)
+        local icon = New("ImageLabel", { Parent = card, Position = UDim2.fromOffset(18, 10), Size = UDim2.fromOffset(92, 84), BackgroundTransparency = 1, Image = item.image, ScaleType = Enum.ScaleType.Fit })
+        if item.image == "" then
+            icon.Image = ""
+            local letter = New("TextLabel", { Parent = card, Position = UDim2.fromOffset(18, 18), Size = UDim2.fromOffset(92, 70), BackgroundTransparency = 1, Text = string.sub(item.name, 1, 1), TextColor3 = C.text, TextSize = 36, Font = Enum.Font.GothamBold })
+        end
+        local title = New("TextLabel", { Parent = card, Position = UDim2.fromOffset(8, 98), Size = UDim2.new(1, -16, 0, 22), BackgroundTransparency = 1, Text = item.displayName or item.name, TextColor3 = C.text, TextSize = 12, Font = Enum.Font.GothamBold, TextTruncate = Enum.TextTruncate.AtEnd })
+        local rare = New("TextLabel", { Parent = card, Position = UDim2.fromOffset(8, 120), Size = UDim2.new(1, -16, 0, 18), BackgroundTransparency = 1, Text = "", TextColor3 = RARITY_COLOR[item.rarity] or C.dim, TextSize = 11, Font = Enum.Font.Gotham })
+        local function fire()
+            if state.kind == "Gun" then state.selectedGun = item.name else state.selectedKnife = item.name end
+            save()
+            if not state.enabled then
+                notify("Turn Enable on first", 2)
+            else
+                task.spawn(function()
+                    local ok = applyKind(state.kind, true)
+                    if ok then
+                        notify("Skin: " .. item.name, 2)
+                    else
+                        notify("No 3D model for " .. item.name, 2)
+                    end
+                end)
+            end
+            rebuildGrid()
+        end
+        card.MouseButton1Click:Connect(fire)
+        card.Activated:Connect(fire)
+        state.cards[#state.cards + 1] = card
+    end
+end
+
+local function setKind(kind)
+    state.kind = kind
+    paintKind()
+    rebuildGrid()
+    save()
+end
+knivesBtn.MouseButton1Click:Connect(function() setKind("Knife") end)
+gunsBtn.MouseButton1Click:Connect(function() setKind("Gun") end)
+knivesBtn.Activated:Connect(function() setKind("Knife") end)
+gunsBtn.Activated:Connect(function() setKind("Gun") end)
+
+search:GetPropertyChangedSignal("Text"):Connect(function()
+    state.query = search.Text or ""
+    rebuildGrid()
+end)
+
+state.rarity = nil
+for k, v in pairs(MESH_DB) do
+    if type(v) == "table" then
+        addItem(k, v.kind or "Knife", v.rarity or "Godly", skinIcon(k))
+    end
+end
+for k, v in pairs(CATALOG_DB) do
+    if type(v) == "table" then
+        -- Use the catalog key as the unique internal name. ItemName is display-only;
+        -- variants such as Chroma/Gold/Silver must remain separate cards and images.
+        addItem(k, v.ItemType or "Knife", v.Rarity or "Godly", v.Image or skinIcon(k), v.ItemName or k)
+    end
+end
+rebuildGrid()
+
+local function paintShot(inst)
+    if not state.enabled then return end
+    local db = MESH_DB[state.selectedGun]
+    if type(db) ~= "table" then return end
+    paintFXInst(inst, db, "Gun")
+end
+
+-- Persistent shot-FX listener: the old 0.35s window per tool.Activated missed
+-- autofire bursts and server-spawned beams, which made beam color and shoot
+-- sound apply "sometimes". This one stays armed the whole session and paints
+-- every Beam/Trail/ParticleEmitter/shoot-Sound spawned under OUR character or
+-- backpack tools, regardless of how the shot was triggered.
+local shotConn = nil
+armShotListen = function()
+    if shotConn then return end
+    shotConn = CTX.bind(workspace.DescendantAdded, function(inst)
+        if not state.enabled then return end
+        local cls = inst.ClassName
+        if not (cls == "Beam" or cls == "Trail" or cls == "ParticleEmitter" or cls == "Sound") then return end
+        local character = LocalPlayer.Character
+        if not character then return end
+        local own = inst:IsDescendantOf(character)
+        if not own then
+            local backpack = LocalPlayer:FindFirstChild("Backpack")
+            own = backpack ~= nil and inst:IsDescendantOf(backpack)
+        end
+        if not own then return end
+        local kind = state.kind
+        local name = kind == "Gun" and state.selectedGun or state.selectedKnife
+        local db = MESH_DB[name]
+        if type(db) ~= "table" then return end
+        paintFXInst(inst, db, kind)
+    end)
+end
+armShotListen()
+
+local keepQueued = false
+local function queueKeep()
+    if keepQueued or not (state.enabled and state.keep) then return end
+    keepQueued = true
+    task.delay(0.4, function()
+        keepQueued = false
+        if state.enabled and state.keep then applyAll(true) end
+    end)
+end
+
+local function hookCharacter(character)
+    if not character then return end
+    character.ChildAdded:Connect(queueKeep)
+    character.DescendantAdded:Connect(function(inst)
+        local cls = inst.ClassName
+        if cls == "Beam" or cls == "Trail" then paintShot(inst) end
+    end)
+end
+CTX.characterConnection = CTX.bind(LocalPlayer.CharacterAdded, function(character)
+    hookCharacter(character)
+    hudIconCache.Equip, hudIconCache.Throw = nil, nil
+    task.delay(0.4, function()
+        if state.enabled and state.keep then applyAll() end
+    end)
+end)
+hookCharacter(LocalPlayer.Character)
+pcall(function()
+    local backpack = LocalPlayer:WaitForChild("Backpack", 5)
+    if backpack then CTX.backpackConnection = CTX.bind(backpack.ChildAdded, queueKeep) end
+end)
+local acc = 0
+CTX.heartbeatConnection = CTX.bind(RunService.Heartbeat, function(dt)
+    if not (state.enabled and state.keep) then return end
+    acc += dt
+    if acc < 3 then return end
+    acc = 0
+    applyAll(true)
+end)
+
+
+-- ViskiLoader lifecycle cleanup
+cleanup(function()
+    pcall(function()
+        if shotConn then shotConn:Disconnect(); shotConn = nil end
+        restoreAll()
+        if page then page:Destroy() end
+    end)
+end)
+
+]====]
+
+local __skinCompiler = loadstring
+if type(__skinCompiler) == "function" then
+    local __skinFn, __skinErr = __skinCompiler(__VISKI_SKINS_SOURCE)
+    if type(__skinFn) == "function" then
+        local __skinOk, __skinRunErr = pcall(__skinFn)
+        if not __skinOk then warn("[ViskiLoader Skins] " .. tostring(__skinRunErr)) end
+    else
+        warn("[ViskiLoader Skins] compile failed: " .. tostring(__skinErr))
+    end
+else
+    Notify("Skins catalog requires loadstring support", 4, C.red)
+end
+onUnload(function()
+    pcall(function() if genv.__ViskiSkinContext == SkinAdapter then genv.__ViskiSkinContext = nil end end)
+end)
+
+----------------------------------------------------------------------
+-- FINAL TAB ORDER
+----------------------------------------------------------------------
+do
+    local order = {
+        ["Home"] = 1, ["Player"] = 2, ["Sheriff"] = 3, ["Match Finisher"] = 4,
+        ["Murderer"] = 5, ["Inventory Unlocker"] = 6, ["Inventory Changer"] = 7,
+        ["Auto Farm"] = 8, ["Visuals"] = 9, ["World"] = 10, ["Avatar"] = 11,
+        ["Emotes"] = 12, ["Troll"] = 13, ["Settings"] = 14,
+    }
+    for _, tab in ipairs(Tabs) do
+        local rank = order[tab.Name]
+        if rank then
+            tab.Index = rank
+            if tab.NavButton then tab.NavButton.LayoutOrder = rank end
+        end
+    end
+end
+
+----------------------------------------------------------------------
+-- START
+----------------------------------------------------------------------
+Main.Size = UDim2.fromOffset(S.width, S.height)
+applyTextScale()
+SelectTab(Home)
+task.wait()
+Menu.Show()
+Notify("Viski Loader ready  •  RAW features v6", 4)
+if UIS.TouchEnabled then Notify("Tap the 🎄 bubble to reopen the menu", 4, C.green) end
