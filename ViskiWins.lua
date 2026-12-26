@@ -33,6 +33,19 @@ end
 local function onUnload(fn) table.insert(Viski.cleanups, fn) end
 local function Cam() return Workspace.CurrentCamera end
 
+-- Lag spotter: prints a console line for every frame that took longer than 90 ms, with the gap since the previous spike.
+-- A steady gap (e.g. ~5 s) points at a periodic job; compare it with what you had switched on at that moment.
+do
+    local lastSpike = os.clock()
+    bind(RunService.Heartbeat, function(dt)
+        if dt > 0.09 then
+            local now = os.clock()
+            warn(string.format("[Viski lag] %d ms frame, %.1f s since last spike", math.floor(dt * 1000), now - lastSpike))
+            lastSpike = now
+        end
+    end)
+end
+
 function Viski.Unload()
     Viski.alive = false
     for _, f in ipairs(Viski.cleanups) do pcall(f) end
@@ -5569,7 +5582,7 @@ end
     -- The server still validates the shot, so this is not a promise of a hit; it removes the distance and the walls.
     ------------------------------------------------------------------
     do
-        local Snap = { last = 0, cooldown = 1.0, stand = 7 }
+        local Snap = { last = 0, cooldown = 1.0, stand = 4 }
         local function murdererTarget()
             local pg, pf = Silent.gun, Silent.force
             Silent.gun, Silent.force = true, true
@@ -8329,18 +8342,6 @@ do
     SetTab:Button("@refresh-cw Sync Skins From Game", function()
         if genv.__ViskiSkinSync then genv.__ViskiSkinSync(false) else Notify("Skin module is not loaded", 2, C.redHi) end
     end, C.greenDk)
-    SetTab:Button("@search Dump Inventory Item Cards", function()
-        if genv.__ViskiDumpCards then genv.__ViskiDumpCards() else Notify("Skin module is not loaded", 2, C.redHi) end
-    end, C.greenDk)
-    SetTab:Button("@refresh-cw Refresh Inventory Cards", function()
-        if genv.__ViskiCardsRefresh then genv.__ViskiCardsRefresh() else Notify("Skin module is not loaded", 2, C.redHi) end
-    end, C.greenDk)
-    SetTab:Button("@trash Clear Inventory Cards", function()
-        if genv.__ViskiCardsClear then genv.__ViskiCardsClear() else Notify("Skin module is not loaded", 2, C.redHi) end
-    end, C.greenDk)
-    SetTab:Button("@search Dump Inventory UI Paths", function()
-        if genv.__ViskiDumpUI then genv.__ViskiDumpUI() else Notify("Skin module is not loaded", 2, C.redHi) end
-    end, C.greenDk)
     SetTab:Label("The skin list is the tables inside this script plus the game's own item data, so a sync picks up new updates. Names from GitHub lists are only kept when the game has a 3D model for them.")
     SetTab:Section("Menu")
     SetTab:Button("Center Menu", function()
@@ -10249,6 +10250,7 @@ end
 
 -- full = also repaint the inventory screen / backpack item rows (small subtrees); full=false is the cheap HUD-only pass
 local function applyIcons(kind, skinName, full)
+    do return end -- Equip Gun / Equip Knife / inventory icon repaint disabled
     local img = skinIcon(skinName)
     if img == "" then return end
     pcall(function()
@@ -10674,16 +10676,14 @@ local function kindButton(label, x)
 end
 local knivesBtn = kindButton("Knives", 4)
 local gunsBtn = kindButton("Guns", 96)
-local getAllBtn = New("TextButton", { Parent = toolbar, Position = UDim2.fromOffset(196, 0), Size = UDim2.fromOffset(88, 34), BackgroundColor3 = C.accent, Text = "Get All", TextColor3 = Color3.new(1, 1, 1), TextSize = 13, Font = FONT_HEAD, AutoButtonColor = true, ZIndex = 7 })
-corner(getAllBtn, 10); stroke(getAllBtn, C.border, .45)
 
-local search = New("TextBox", { Parent = toolbar, Position = UDim2.fromOffset(292, 0), Size = UDim2.new(1, -292, 0, 34), BackgroundColor3 = C.surface, Text = "", PlaceholderText = "Search skins by name...", TextColor3 = C.text, PlaceholderColor3 = C.dim, TextSize = 13, Font = Enum.Font.Gotham, ClearTextOnFocus = false })
+local search = New("TextBox", { Parent = toolbar, Position = UDim2.fromOffset(196, 0), Size = UDim2.new(1, -196, 0, 34), BackgroundColor3 = C.surface, Text = "", PlaceholderText = "Search skins by name...", TextColor3 = C.text, PlaceholderColor3 = C.dim, TextSize = 13, Font = Enum.Font.Gotham, ClearTextOnFocus = false })
 corner(search, 10); stroke(search, C.border, .45)
 local countLabel = New("TextLabel", { Parent = toolbar, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 36), Size = UDim2.fromOffset(112, 4), BackgroundTransparency = 1, Text = "", TextColor3 = C.dim, TextSize = 10, Font = Enum.Font.Gotham, TextXAlignment = Enum.TextXAlignment.Right, Visible = false })
 
 local function resizeSkinToolbar()
     local width = math.max(1, toolbar.AbsoluteSize.X)
-    search.Size = UDim2.fromOffset(math.max(48, width - 292), 34)
+    search.Size = UDim2.fromOffset(math.max(48, width - 196), 34)
     countLabel.Visible = width > 320
 end
 toolbar:GetPropertyChangedSignal("AbsoluteSize"):Connect(resizeSkinToolbar)
@@ -10869,12 +10869,19 @@ local function ownedInventorySet()
     return owned
 end
 
+local function hasModel(item)
+    local db = MESH_DB[item.name]
+    if type(db) == "table" and type(db.mesh) == "string" and db.mesh ~= "" then return true end
+    if (item.meshId or "") ~= "" then return true end
+    return state.templates[compactName(item.name)] ~= nil or state.templates[item.name] ~= nil
+end
+
 local function currentList()
     local src = state.catalog[state.kind] or {}
     local out = {}
     local q = string.lower(state.query or "")
     for _, item in ipairs(src) do
-        if q == "" or string.find(string.lower(item.name), q, 1, true) or string.find(string.lower(item.displayName or item.name), q, 1, true) then
+        if hasModel(item) and (q == "" or string.find(string.lower(item.name), q, 1, true) or string.find(string.lower(item.displayName or item.name), q, 1, true)) then
             out[#out + 1] = item
         end
     end
@@ -11404,6 +11411,7 @@ do
 
     -- idempotent: creates missing cards, removes stale/duplicate ones, removes all of them while Enable is off
     function IC.ensureCards()
+        do return end -- inventory cards disabled (skins only via Skin Changer)
         if IC.ensuring then
             IC.again = true
             return
@@ -11495,6 +11503,7 @@ do
 
     -- called by equipItem once the skin really applied
     function IC.add(item)
+        do return end -- inventory cards disabled (skins only via Skin Changer)
         if type(item) ~= "table" or type(item.name) ~= "string" then return end
         local kind = item.kind == "Gun" and "Gun" or "Knife"
         if not IC.entryIndex(item.name, kind) then
@@ -11509,6 +11518,7 @@ do
 
     -- Get All: adds every skin in `list` (already filtered by kind/search) to the inventory cards
     function IC.addMany(list, kindFallback)
+        do return end -- inventory cards disabled (skins only via Skin Changer)
         local have, added, total = {}, 0, 0
         for _, e in ipairs(state.invCards) do have[e.kind .. ":" .. e.name] = true end
         for _, item in ipairs(list or {}) do
@@ -11537,6 +11547,7 @@ do
     end
 
     function IC.sync()
+        do return end -- inventory cards disabled (skins only via Skin Changer)
         IC.ensureCards()
         for _, kind in ipairs({ "Knife", "Gun" }) do
             local name = IC.selectedFor(kind)
@@ -11706,19 +11717,6 @@ knivesBtn.MouseButton1Click:Connect(function() setKind("Knife") end)
 gunsBtn.MouseButton1Click:Connect(function() setKind("Gun") end)
 knivesBtn.Activated:Connect(function() setKind("Knife") end)
 gunsBtn.Activated:Connect(function() setKind("Gun") end)
--- Get All: every knife AND gun that matches the search box gets an inventory card (empty search = everything)
-getAllBtn.Activated:Connect(function()
-    local q = string.lower(state.query or "")
-    local list = {}
-    for _, k in ipairs({ "Knife", "Gun" }) do
-        for _, item in ipairs(state.catalog[k] or {}) do
-            if q == "" or string.find(string.lower(item.name), q, 1, true) or string.find(string.lower(item.displayName or item.name), q, 1, true) then
-                list[#list + 1] = item
-            end
-        end
-    end
-    InvCards.addMany(list, state.kind)
-end)
 
 search:GetPropertyChangedSignal("Text"):Connect(function()
     state.query = search.Text or ""
